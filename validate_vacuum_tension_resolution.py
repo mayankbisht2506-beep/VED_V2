@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install scipy numpy matplotlib pandas requests
+# !pip install -q scipy numpy matplotlib pandas requests
 
 import os
 import requests
@@ -14,7 +14,7 @@ from scipy.optimize import minimize
 # ==========================================
 print("--- RUNNING PANTHEON+ TEST I: RAW STRESS TEST (N=1701, Sec. 8.3.3) ---")
 print("Objective: Optimize Terminal H0 Pole for Maximum Headroom (Table 7)")
-print("Engine: Direct-Sum Single-Metric Trajectory (Eq. 132-133, Delta M_SNIa = 0)")
+print("Engine: Direct-Sum Single-Metric Trajectory (Eqs. 134-135, Delta M_SNIa = 0)")
 
 DATA_URL = (
     "https://raw.githubusercontent.com/PantheonPlusSH0ES/DataRelease/main/"
@@ -79,7 +79,7 @@ def exact_chi2(residual_vec):
 
 
 # ==========================================
-# 3. PHYSICS BASELINES: PLANCK 2018 & VED DIRECT-SUM (EQ. 132-133)
+# 3. PHYSICS BASELINES: PLANCK 2018 & VED DIRECT-SUM (EQS. 134-135)
 # ==========================================
 C_LIGHT = 299792.458
 H0_PLANCK = 67.36
@@ -87,26 +87,26 @@ OM_PLANCK = 0.3153
 OMEGA_R_PHYS = 4.1837e-5
 
 # VED Topological & Rheological Constants (Secs. 7.2 & 8.3.1)
-Z_TRANS = 0.641
-WIDTH = 0.082
-Z_C = 1.0e6
-OM_EPOCH_I = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-SAFETY_MARGIN = 1.0 - 2.0 / 137.0
-ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 61)
-DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 104)
-B_VISC_THEORY = np.sqrt(1.0 - DELTA_OMEGA) # 0.9735106 (Eq. 106)
+Z_TRANS = 0.641                            # Percolation transition redshift (Eq. 14)
+WIDTH = 0.082                              # Transition width (Eq. 136)
+Z_C = 1.0e6                                # Born-Infeld UV crossover benchmark (Sec. 7.11.1)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 4)
+SAFETY_MARGIN = 1.0 - 2.0 / 137.0          # Radiative safety margin (Eq. 61)
+ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 62)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 105)
+B_VISC_THEORY = np.sqrt(1.0 - DELTA_OMEGA) # 0.9735106 (Eq. 107)
 
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
-DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 97)
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 99)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2)
+DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 98)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 100)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
 
-H_FAST_THEORY = 75.6129
-H_LOCAL_THEORY = round(H_FAST_THEORY * B_VISC_THEORY, 2)  # 73.61 km/s/Mpc
-OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 103)
-OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 105)
+H_FAST_THEORY = 75.6129                    # Primordial ceiling (Eq. 102)
+H_LOCAL_THEORY = round(H_FAST_THEORY * B_VISC_THEORY, 2)  # 73.61 km/s/Mpc (Eq. 108)
+OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 104)
+OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 106)
 
 
 def safe_sigmoid(x):
@@ -128,13 +128,12 @@ F_DE_ASYMP = np.exp(
 )
 F_DE_INF = float(F_DE_ASYMP[-1])
 S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
-G_POL_0 = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
+CHI_G_0 = (DELTA_EFF * (1.0 - S_AT_0)) / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
 
 Z_GRID = np.linspace(0.0, float(np.max(z_hd)) * 1.02, 20000)
 DZ_GRID = np.diff(Z_GRID)
 S_GRID = safe_sigmoid((Z_TRANS - Z_GRID) / WIDTH)
-GC_GRID = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_GRID))
-GP_GRID = 1.0 + (GC_GRID - 1.0) / np.sqrt(1.0 + ((1.0 + Z_GRID) / (1.0 + Z_C)) ** 8)
+CHI_G_GRID = (DELTA_EFF * (1.0 - S_GRID)) / (1.0 - DELTA_EFF * (1.0 - S_GRID))
 CUBED_GRID = (1.0 + Z_GRID) ** 3
 QUART_GRID = (1.0 + Z_GRID) ** 4
 F_DE_GRID = np.interp(Z_GRID, Z_ASYMP, F_DE_ASYMP)
@@ -153,20 +152,26 @@ def get_mu_planck(z_hd_arr, z_hel_arr):
 
 def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local_opt):
     """
-    Direct-Sum Single-Metric VED distance modulus (Sec. 8.3.1, Eq. 132-133).
+    Direct-Sum Single-Metric VED distance modulus (Sec. 8.3.1, Eqs. 134-135).
     Enforces Intra-Grain Clock Invariance (1 + z_obs = a_0/a, no z_metric truncation)
     and Eshelby-Gauss Host-Halo White-Dwarf Invariance (Delta M_SNIa = 0).
     """
     hl = h_local_opt / 100.0
     or_0 = OMEGA_R_PHYS / (hl ** 2)
+    or_zc = or_0 * ((1.0 + Z_C) ** 4)
+    x_0 = (OM_PHYS_THEORY + or_0) / or_zc
+    g_pol_0 = 1.0 + CHI_G_0 / np.sqrt(1.0 + (x_0 ** 2))
+    x_grid = (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID) / or_zc
+    gp_grid = 1.0 + CHI_G_GRID / np.sqrt(1.0 + (x_grid ** 2))
+
     c_i = (1.0 - OM_EPOCH_I) / (1.0 - DELTA_OMEGA) - G_EARLY * or_0
     om_de_0 = (
-        1.0 - G_POL_0 * (OM_PHYS_THEORY + or_0) - DELTA_OMEGA * S_AT_0 - c_i * (1.0 - S_AT_0)
+        1.0 - g_pol_0 * (OM_PHYS_THEORY + or_0) - DELTA_OMEGA * S_AT_0 - c_i * (1.0 - S_AT_0)
     ) / (1.0 - F_DE_INF * (1.0 - S_AT_0))
     dom_lat = c_i - om_de_0 * F_DE_INF
 
     e2_grid = (
-        GP_GRID * (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID)
+        gp_grid * (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID)
         + DELTA_OMEGA * S_GRID * CUBED_GRID
         + om_de_0 * F_DE_GRID
         + dom_lat * (1.0 - S_GRID)
@@ -187,7 +192,7 @@ mu_ved_theo = get_mu_ved_direct_sum(z_hd, z_hel, H_FAST_THEORY * B_VISC_THEORY)
 chi2_ved_theo = exact_chi2(mu_data - mu_ved_theo)
 
 # ==========================================
-# 4. NELDER-MEAD HEADROOM OPTIMIZATION (TEST I)
+# 4. NELDER-MEAD HEADROOM OPTIMIZATION (TEST I, SEC. 8.3.3 & TABLE 7)
 # ==========================================
 print("Optimizing Terminal Expansion Pole H_local (Direct-Sum Engine)...")
 
@@ -211,11 +216,11 @@ chi2_vac_opt = float(res.fun)
 d_chi2_opt = chi2_vac_opt - chi2_planck
 d_chi2_theo = chi2_ved_theo - chi2_planck
 
-print("\n--- TEST I: RAW STRESS TEST RESULTS (N=1701, Table 7) ---")
-print(f"Planck (67.36) Chi2:             {chi2_planck:.2f}")
-print(f"VED Floated-H0 Optimum:          H0 = {best_H0:.2f} km/s/Mpc (H_fast = {best_H0 / B_VISC_THEORY:.2f})")
-print(f"VED Optimum Chi2:                {chi2_vac_opt:.2f} (Delta Chi2 = {d_chi2_opt:+.2f})")
-print(f"VED Zero-Param Theory (73.61):   {chi2_ved_theo:.2f} (Delta Chi2 = {d_chi2_theo:+.2f})")
+print("\n--- TEST I: RAW STRESS TEST RESULTS (N=1701, Secs. 8.3.3-8.3.4 & Table 7) ---")
+print(f"Planck (67.36) Chi2:             {chi2_planck:.2f} (Paper: 4327.48)")
+print(f"VED Floated-H0 Optimum:          H0 = {best_H0:.2f} km/s/Mpc (H_fast = {best_H0 / B_VISC_THEORY:.2f}; Paper: 73.42 / 75.42)")
+print(f"VED Optimum Chi2:                {chi2_vac_opt:.2f} (Delta Chi2 = {d_chi2_opt:+.2f}; Paper: 1762.44 / -2565.05)")
+print(f"VED Zero-Param Theory (73.61):   {chi2_ved_theo:.2f} (Delta Chi2 = {d_chi2_theo:+.2f}; Paper: 1764.73 / -2562.75)")
 
 # ==========================================
 # 5. PLOTTING
