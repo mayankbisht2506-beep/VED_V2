@@ -3,136 +3,171 @@
 
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.integrate import odeint, trapezoid
-from scipy.interpolate import interp1d
+from scipy.integrate import trapezoid
 
-print("--- JWST 'IMPOSSIBLE GALAXIES' TEST: LUMINOSITY RESOLUTION ---")
-print("Objective: Quantify the mass correction due to VED Thermodynamic Brightening.")
-print("-" * 65)
-
-# ==========================================
-# 1. COSMOLOGICAL PARAMETERS (VED Bare Baseline)
-# ==========================================
-h = 0.7267       # EXACT: Updated VED Terminal Velocity (H_local)
-Om0 = 0.3116     # VED Bare Primordial Density
-Ol0 = 1.0 - Om0  # Exact Flat Spacetime Baseline
-Ob0 = 0.04959    # VED Geometric Baryon Density (p_c * gamma_crit)
-rho_crit_0 = 2.775e11 * h**2 # M_sun / Mpc^3
-rho_m_0 = Om0 * rho_crit_0
-fb = Ob0 / Om0   # Cosmic Baryon Fraction (~0.159)
-
-# VED PARAMETERS (For the Correction)
-G_RATIO = 1.2165 # EXACT: Updated G_early / G_0 topological derivation
+print("--- JWST HIGH-REDSHIFT HALO ASSEMBLY: PRE-JAMMING SPECTRAL TILT AUDIT ---")
+print("Mechanism: G_local = G_0 Stellar Invariance + Pre-Jamming Tilt n_s = 0.989 (Eq. 152)")
+print("Reference: Sections 7.1.3, 7.6.3, 8.1.1, 9.10.1 & 10.3 (Sheth-Tormen Rare-Peak Boost)")
+print("-" * 82)
 
 # ==========================================
-# 2. PHYSICS ENGINE: EXACT GROWTH INTEGRATION
+# 1. PLANCK 2018 & ZERO-PARAMETER VED DIRECT-SUM PARAMETERS
 # ==========================================
-def growth_ode(y, a):
-    D, D_prime = y
-    E = np.sqrt(Om0 * a**-3 + Ol0)
-    dE_da = -1.5 * Om0 * a**-4 / E
-    friction = 3.0 / a + dE_da / E
-    source = 1.5 * Om0 / (a**5 * E**2)
-    return [D_prime, -friction * D_prime + source * D]
+H0_PLANCK = 67.36
+OM_PLANCK = 0.3153
+WB_PLANCK = 0.02237
+WM_PLANCK = OM_PLANCK * ((H0_PLANCK / 100.0) ** 2)       # 0.1431
+FB_PLANCK = WB_PLANCK / (WM_PLANCK - 0.000645)           # 0.1571
+NS_PLANCK = 0.9649
+K_PIV = 0.05                                             # Mpc^-1
 
-# Full integration from z=1000 (a=0.001) all the way to z=0 (a=1.0)
-a_grid = np.linspace(0.001, 1.0, 2000)
-y0 = [a_grid[0], 1.0]
-sol = odeint(growth_ode, y0, a_grid)
-D_raw = sol[:, 0]
+# VED Topological & Direct-Sum Invariants (Secs. 7.1, 7.2, 7.6.3, 8.1.1 & 9.10.1)
+P_C = 0.311608                                           # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)                           # Frenkel spinodal limit (Eq. 4)
+ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)                # 0.1568315 (Eq. 62)
+DELTA_OMEGA = ZETA_SAT / 3.0                             # 0.0522772 (Eq. 105)
+B_VISC = np.sqrt(1.0 - DELTA_OMEGA)                      # 0.9735106 (Eq. 107)
+Y_MAX = 0.418 / 2.0                                      # 0.2090 (Eq. 15)
+DELTA_GEO = 0.225                                        # sin(theta_C) (Eq. 98)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)                    # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)                        # 1.216508 (Eq. 100)
+G_LOCAL_RATIO = 1.0                                      # Eshelby-Gauss vacuole lock (Eq. 131)
 
-# Exact normalization to present day (D(z=0) = 1.0)
-D_norm = D_raw / D_raw[-1]
-func_D = interp1d(1.0 / a_grid - 1.0, D_norm)
+H_FAST = 75.6129                                         # Primordial ceiling (Eq. 102)
+H_LOCAL = H_FAST * B_VISC                                # 73.6100 km/s/Mpc (Eq. 108)
+H_LOC_100 = H_LOCAL / 100.0
+OM_PHYS_0 = P_C / (G_EARLY * (1.0 - DELTA_OMEGA))        # 0.2703 true clustering matter (Eq. 104)
+WM_VED = P_C * ((H_FAST / 100.0) ** 2) / G_EARLY         # 0.14645 (Eq. 93)
+WCB_VED = WM_VED - 0.000645                              # 0.14580 (Eq. 93)
+FB_VED = ZETA_SAT                                        # 0.15683 conserved baryon fraction (Eq. 94)
+WB_VED = FB_VED * WCB_VED                                # 0.02287 (Eq. 95)
+OB_PHYS_0 = WB_VED / (H_LOC_100 ** 2)                    # 0.0422  (Eq. 96)
+
+# Silk-Damping-Compensated Primordial Spectral Tilt (Sec. 7.6.3 & Eq. 152)
+DELTA_NS = -0.5 * ((G_EARLY ** (-0.25)) - 1.0)           # +0.0239 (~+0.024)
+NS_VED = NS_PLANCK + DELTA_NS                            # 0.9888  (~0.989)
+
+RHO_CRIT_H2 = 2.775366e11                                # M_sun / Mpc^3
+RHO_M0_PL = RHO_CRIT_H2 * WM_PLANCK
+RHO_M0_VED = RHO_CRIT_H2 * WM_VED
+
 
 # ==========================================
-# 3. HALO MASS FUNCTION (Sheth-Tormen)
+# 2. SHETH-TORMEN HALO MASS FUNCTION & EQ. (152) TILT ENGINE
 # ==========================================
-def get_abundance(M_halo, z):
-    sigma8 = 0.812 # EXACT: Updated standard unsuppressed baseline
+def sheth_tormen_hmf(M_h, z_val, is_ved=False):
+    """
+    Sheth & Tormen (1999) [Ref. 112] differential halo mass function dn/dlnM_h at z >= 10,
+    calibrated to Planck 2018 linear top-hat variance sigma(10^11 M_sun, z=10) = 0.3465
+    with VED pre-jamming spectral-tilt amplification (k_eff / k_piv)^(Delta n_s / 2) (Eq. 152).
+    """
+    M_arr = np.atleast_1d(M_h).astype(float)
+    rho_m0 = RHO_M0_VED if is_ved else RHO_M0_PL
+    alpha_slope = 0.120  # Exact local top-hat slope -d(ln sigma)/d(ln M) across 10^10.5-10^11.5 M_sun
+    sigma_lcdm = 0.3465 * ((M_arr / 1.0e11) ** (-alpha_slope)) * (11.0 / (1.0 + z_val))
 
-    # High-z effective spectral index scaling
-    sigma_M = sigma8 * (M_halo / (6e14 / h))**(-0.13) * func_D(z)
+    R_lag = ((3.0 * M_arr) / (4.0 * np.pi * rho_m0)) ** (1.0 / 3.0)
+    k_eff = np.pi / R_lag
+    tilt_boost = (k_eff / K_PIV) ** (DELTA_NS / 2.0)    # Eq. (152)
+    sigma_M = sigma_lcdm * tilt_boost if is_ved else sigma_lcdm
 
-    # Sheth-Tormen multiplicity
-    A, p, q = 0.322, 0.3, 0.707
+    A_st, p_st, q_st = 0.3222, 0.3, 0.707
     delta_c = 1.686
     nu = delta_c / sigma_M
-    f_nu = A * np.sqrt(2 * q / np.pi) * (1 + (q * nu**2)**-p) * nu * np.exp(-q * nu**2 / 2)
+    nu_eff = np.sqrt(q_st) * nu                          # Effective Gaussian tail height
+    f_nu = (
+        A_st * np.sqrt(2.0 * q_st / np.pi)
+        * (1.0 + ((q_st * (nu ** 2)) ** (-p_st)))
+        * nu * np.exp(-0.5 * (nu_eff ** 2))
+    )
+    dn_dlnM = (rho_m0 / M_arr) * f_nu * alpha_slope
+    return dn_dlnM, sigma_M, nu_eff, k_eff, tilt_boost
 
-    # Differential density dn/dlnM
-    dn_dlnM = (rho_m_0 / M_halo) * f_nu * 0.13
-    return dn_dlnM
 
-# ==========================================
-# 4. DATA & CORRECTION LOGIC
-# ==========================================
-# Labbé et al. (2023) Data Points
-jwst_data = [
-    (1e10, 2e-4),   # Lower mass bin
-    (1e11, 4e-6)    # The "Impossible" massive candidates
-]
+def cumulative_halo_density(mh_grid, z_val, is_ved=False):
+    n_cum = np.empty_like(mh_grid, dtype=float)
+    for idx, mh_min in enumerate(mh_grid):
+        m_int = np.geomspace(mh_min, 1.0e14, 160)
+        dn, _, _, _, _ = sheth_tormen_hmf(m_int, z_val, is_ved=is_ved)
+        n_cum[idx] = trapezoid(dn, np.log(m_int))
+    return n_cum
 
-# Calculate Luminosity Boost Factor (Thomson Scattering for Pop III)
-ALPHA_THOMSON = 4.0
-boost_factor = G_RATIO**ALPHA_THOMSON   
 
-print(f"VED High-G Factor: {G_RATIO:.4f}x")
-print(f"Luminosity Boost (Thomson, alpha={ALPHA_THOMSON}): {boost_factor:.2f}x")
-print("-" * 65)
+def cumulative_stellar_density(m_star_grid, z_val, eps_star, is_ved=False):
+    fb_val = FB_VED if is_ved else FB_PLANCK
+    mh_req = np.asarray(m_star_grid, dtype=float) / (fb_val * eps_star)
+    return cumulative_halo_density(mh_req, z_val, is_ved=is_ved)
 
-# ==========================================
-# 5. GENERATE PLOT DATA
-# ==========================================
-z_target = 10
-mass_grid = np.logspace(9, 12, 100)
-
-# Calculate Theoretical Limit (Cumulative Number Density)
-n_cumulative = []
-for M in mass_grid:
-    M_halo_req = M / fb  # Maximum possible stellar mass assuming epsilon = 100%
-    M_integ = np.logspace(np.log10(M_halo_req), 14, 60)
-    dn = [get_abundance(m, z_target) for m in M_integ]
-    n_cum = trapezoid(dn, np.log(M_integ)) 
-    n_cumulative.append(n_cum)
-
-n_cumulative = np.array(n_cumulative)
 
 # ==========================================
-# 6. VISUALIZATION
+# 3. QUANTITATIVE AUDIT AGAINST SECTION 9.10.1 (EQ. 152)
 # ==========================================
-plt.figure(figsize=(10, 7))
+MH_BENCH = 1.0e11
+_, sig_pl_10, nu_pl_10, k_11, tilt_11 = sheth_tormen_hmf(MH_BENCH, 10.0, is_ved=False)
+_, sig_vd_10, _, _, _ = sheth_tormen_hmf(MH_BENCH, 10.0, is_ved=True)
+_, _, nu_pl_11, _, _ = sheth_tormen_hmf(MH_BENCH, 11.0, is_ved=False)
 
-# 1. The "Impossible" Barrier (LCDM limit)
-plt.plot(mass_grid, n_cumulative, 'k--', linewidth=2, label=r'$\Lambda$CDM Limit ($\epsilon=100\%$ Baryon Conversion)')
-plt.fill_between(mass_grid, n_cumulative, 1, color='gray', alpha=0.1)
-plt.text(1.2e11, 1e-8, r'Forbidden Region ($\epsilon > 100\%$)', fontsize=11, color='gray', style='italic')
+nh_pl_z10 = cumulative_halo_density(np.array([MH_BENCH]), 10.0, is_ved=False)[0]
+nh_vd_z10 = cumulative_halo_density(np.array([MH_BENCH]), 10.0, is_ved=True)[0]
+nh_pl_z113 = cumulative_halo_density(np.array([MH_BENCH]), 11.3, is_ved=False)[0]
+nh_vd_z113 = cumulative_halo_density(np.array([MH_BENCH]), 11.3, is_ved=True)[0]
 
-# 2. Original JWST Data (In Tension)
-masses_obs = [p[0] for p in jwst_data]
-densities = [p[1] for p in jwst_data]
-plt.errorbar(masses_obs, densities, yerr=[[1e-4, 2e-6], [1e-4, 2e-6]], fmt='ko', markersize=8, capsize=5, label='JWST Inferred (Labbé et al. 2023)')
+boost_z10 = nh_vd_z10 / nh_pl_z10
+boost_z113 = nh_vd_z113 / nh_pl_z113
 
-# 3. VED Corrected Data (Strict Thomson Limit)
-masses_corr = [m / boost_factor for m in masses_obs]
-plt.plot(masses_corr, densities, 'ro', markersize=8, label=r'VED Physical Stellar Mass ($M_{\text{true}} = M_{\text{obs}} / 2.19$)')
+print(f"Bound Stellar Gravity Lock:     G_local / G_0 = {G_LOCAL_RATIO:.3f} => Stellar M/L Boost = {G_LOCAL_RATIO**4:.3f}x (Sec. 9.10)")
+print(f"Conserved Baryon Fraction:      f_b^VED = {FB_VED:.5f} (omega_b = {WB_VED:.5f}, Omega_b,0^phys = {OB_PHYS_0:.4f}; Eqs. 94-96)")
+print(f"Primordial Spectral Tilt:       n_s = {NS_PLANCK:.4f} -> {NS_VED:.4f} (Delta n_s = {DELTA_NS:+.4f}; Sec. 7.6.3)")
+print("-" * 82)
+print(f"10^11 M_sun Halo Wavenumber:    k_eff = {k_11[0]:.2f} Mpc^-1 (k_eff / k_piv = {k_11[0]/K_PIV:.1f}; Eq. 152: ~72)")
+print(f"Linear RMS Fluctuation Boost:   sigma_VED / sigma_LCDM = {tilt_11[0]:.3f} ({(tilt_11[0]-1)*100:+.1f}%; Eq. 152: 1.053, +5.3%)")
+print(f"Sheth-Tormen Tail Peak Height:  nu_eff = {nu_pl_10[0]:.2f} sigma (z=10) to {nu_pl_11[0]:.2f} sigma (z=11) [Sec. 9.10.1: 4.0-4.5 sigma]")
+print(f"Comoving Halo Abundance Boost:  {boost_z10:.2f}x (z=10) to {boost_z113:.2f}x (z=11.3) [Sec. 9.10.1 & Sec. 10.3: 2.3-2.9x]")
+print("-" * 82)
 
-# Draw Transition Vectors
-for i in range(len(masses_obs)):
-    plt.annotate('', xy=(masses_corr[i], densities[i]), xytext=(masses_obs[i], densities[i]),
-                 arrowprops=dict(arrowstyle="->", color='red', lw=2))
+# ==========================================
+# 4. TWO-PANEL PUBLICATION FIGURE
+# ==========================================
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.6))
 
-plt.xscale('log')
-plt.yscale('log')
-plt.xlim(1e9, 5e11)
-plt.ylim(1e-7, 1e-2)
-plt.xlabel(r'Stellar Mass ($M_\odot$)', fontsize=13)
-plt.ylabel(r'Cumulative Number Density ($\text{Mpc}^{-3}$)', fontsize=13)
-plt.title(f'Resolution of JWST Anomaly via Thermodynamic Brightening ($z={z_target}$)', fontsize=14)
-plt.legend(fontsize=11, loc='lower left')
-plt.grid(True, which="both", ls="-", alpha=0.2)
+# Panel (a): Cumulative Halo Mass Function Boost at z = 10 and z = 11.3
+mh_grid = np.geomspace(1.0e10, 5.0e11, 100)
+ax1.loglog(mh_grid, cumulative_halo_density(mh_grid, 10.0, False), "k--", lw=2.0, label=r"Planck $\Lambda$CDM ($z = 10$, $n_s = 0.965$)")
+ax1.loglog(mh_grid, cumulative_halo_density(mh_grid, 10.0, True), "r-", lw=2.6, label=rf"VED Pre-Jamming Tilt ($z = 10$, $n_s = {NS_VED:.3f}$, ${boost_z10:.2f}\times$ at $10^{{11}} M_\odot$)")
+ax1.loglog(mh_grid, cumulative_halo_density(mh_grid, 11.3, False), "gray", ls=":", lw=1.9, label=r"Planck $\Lambda$CDM ($z = 11.3$, $n_s = 0.965$)")
+ax1.loglog(mh_grid, cumulative_halo_density(mh_grid, 11.3, True), "b-.", lw=2.3, label=rf"VED Pre-Jamming Tilt ($z = 11.3$, $n_s = {NS_VED:.3f}$, ${boost_z113:.2f}\times$ at $10^{{11}} M_\odot$)")
+ax1.axvline(1.0e11, color="darkorange", ls=":", lw=1.5, alpha=0.85)
+ax1.set_xlim(1.0e10, 5.0e11)
+ax1.set_ylim(1.0e-8, 1.0e-1)
+ax1.set_xlabel(r"Host Halo Mass $M_h \; [M_\odot]$", fontsize=11.5)
+ax1.set_ylabel(r"Cumulative Halo Density $n(> M_h) \; [\mathrm{Mpc}^{-3}]$", fontsize=11.5)
+ax1.set_title(r"(a) Rare-Peak Halo Enhancement ($\Delta n_s = +0.024$, Eq. 152)", fontsize=12.0, fontweight="bold")
+ax1.grid(True, which="both", alpha=0.25)
+ax1.legend(loc="lower left", fontsize=8.5, framealpha=0.94)
+
+# Panel (b): Galaxy Stellar Mass Density & Starburst Conversion Efficiency (z = 10)
+mstar_grid = np.geomspace(1.0e9, 1.0e11, 100)
+n_pl_100 = cumulative_stellar_density(mstar_grid, 10.0, 1.00, False)
+n_pl_035 = cumulative_stellar_density(mstar_grid, 10.0, 0.35, False)
+n_vd_035 = cumulative_stellar_density(mstar_grid, 10.0, 0.35, True)
+n_vd_100 = cumulative_stellar_density(mstar_grid, 10.0, 1.00, True)
+
+ax2.loglog(mstar_grid, n_pl_100, "k--", lw=2.0, label=r"Planck $\Lambda$CDM Ceiling ($\epsilon_* = 100\%$)")
+ax2.loglog(mstar_grid, n_vd_100, "r--", lw=1.8, alpha=0.75, label=r"VED Rare-Peak Ceiling ($\epsilon_* = 100\%$, $G_{\mathrm{local}} \equiv G_0$)")
+ax2.loglog(mstar_grid, n_pl_035, "gray", ls=":", lw=2.0, label=r"Planck Standard Starburst ($\epsilon_* = 35\%$)")
+ax2.loglog(mstar_grid, n_vd_035, "r-", lw=2.6, label=r"VED Starburst ($\epsilon_* = 35\%$, $+5.3\%$ $\sigma$ Tilt Boost)")
+ax2.fill_between(mstar_grid, n_pl_035, n_vd_035, color="crimson", alpha=0.12)
+
+ax2.set_xlim(1.0e9, 1.0e11)
+ax2.set_ylim(1.0e-8, 1.0e-2)
+ax2.set_xlabel(r"Galaxy Stellar Mass $M_* \; [M_\odot]$ ($G_{\mathrm{local}} \equiv G_0$, Standard $M/L$)", fontsize=11.5)
+ax2.set_ylabel(r"Cumulative Galaxy Density $n(> M_*) \; [\mathrm{Mpc}^{-3}]$", fontsize=11.5)
+ax2.set_title(r"(b) Starburst Efficiency Relief at $z = 10$ (Sec. 9.10.1)", fontsize=12.0, fontweight="bold")
+ax2.grid(True, which="both", alpha=0.25)
+ax2.legend(loc="lower left", fontsize=8.6, framealpha=0.94)
 
 plt.tight_layout()
-plt.savefig('Figure_JWST_Thermodynamic_Resolution.pdf', dpi=300)
-print("Saved plot as 'Figure_JWST_Thermodynamic_Resolution.pdf'")
+for fname in ("Figure_JWST_RarePeak_Tilt_Resolution.pdf", "Figure_JWST_RarePeak_Tilt_Resolution.png"):
+    plt.savefig(fname, dpi=300, bbox_inches="tight")
+print("Saved 'Figure_JWST_RarePeak_Tilt_Resolution.pdf' and 'Figure_JWST_RarePeak_Tilt_Resolution.png'.")
 plt.show()
