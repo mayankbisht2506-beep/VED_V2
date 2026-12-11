@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install scipy numpy matplotlib
+# !pip install -q scipy numpy matplotlib
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -26,10 +26,10 @@ hz_cc = cc_data[:, 1]
 err_cc = cc_data[:, 2]
 
 # ==========================================
-# 2. DIRECT-SUM SINGLE-METRIC ENGINE (SECS. 8.2 & 8.3.1, EQS. 132-133)
+# 2. DIRECT-SUM SINGLE-METRIC ENGINE (SECS. 8.2 & 8.3.1, EQS. 134-136)
 # ==========================================
 Z_TRANS = 0.641                     # Simple Cubic percolation redshift (Eq. 14)
-WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 134)
+WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 136)
 Z_C = 1.0e6                         # Born-Infeld UV saturation crossover (Sec. 7.11)
 OMEGA_R_PHYS = 4.1837e-5            # Physical photon + neutrino radiation density
 
@@ -39,32 +39,32 @@ OM_PLANCK = 0.3153
 OR_0_PLANCK = OMEGA_R_PHYS / ((H0_PLANCK / 100.0) ** 2)
 
 # --- MODEL B: VACUUM ELASTODYNAMICS (k = 0 Late-Time Fitted Parameters) ---
-OM_EPOCH_I = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-SAFETY_MARGIN = 1.0 - 2.0 / 137.0
-ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 61)
-DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 104)
-B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735106 (Eq. 106)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 4)
+SAFETY_MARGIN = 1.0 - 2.0 / 137.0          # Radiative safety margin (Eq. 61)
+ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 62)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 105)
+B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735106 (Eq. 107)
 
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
-DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 97)
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 99)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2)
+DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 98)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 100)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
 
-H_FAST_EXACT = 75.6129                     # CMB theta_*-locked ceiling (Eq. 101)
-H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 107)
+H_FAST_EXACT = 75.6129                     # CMB theta_*-locked ceiling (Eq. 102)
+H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 108)
 H_FAST = round(H_FAST_EXACT, 2)            # 75.61
 H_LOCAL = round(H_LOCAL_EXACT, 2)          # 73.61
-OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 103)
-OM_EFFECTIVE = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)          # 0.3226   (Eq. 105)
+OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 104)
+OM_EFFECTIVE = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)          # 0.3226   (Eq. 106)
 
 
 def safe_sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
 
 
-# Smooth C^2 CubicSpline for Bingham creep f_DE(z)
+# Smooth C^2 CubicSpline for Bingham creep f_DE(z) (z >= 0 slip branch of Eq. 31)
 F_DE_INF = float(
     np.exp(
         -CREEP_COEFF
@@ -82,9 +82,19 @@ fde_sp_vals = np.exp(
 )
 FDE_SPLINE = CubicSpline(z_sp, fde_sp_vals)
 
-S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
-G_POL_0 = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
 OR_0_VED = OMEGA_R_PHYS / ((H_LOCAL_EXACT / 100.0) ** 2)
+
+
+def x_bi_ratio(z_arr):
+    """Exact Born-Infeld ratio x(z) = rho_{m,r}(z) / rho_r(z_c) (Eq. 128)."""
+    return (OM_PHYS_THEORY * ((1.0 + z_arr) ** 3) + OR_0_VED * ((1.0 + z_arr) ** 4)) / (
+        OR_0_VED * ((1.0 + Z_C) ** 4)
+    )
+
+
+S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
+CHI_G_0 = (DELTA_EFF * (1.0 - S_AT_0)) / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
+G_POL_0 = 1.0 + CHI_G_0 / np.sqrt(1.0 + (x_bi_ratio(0.0) ** 2))
 C_I_VED = (1.0 - OM_EPOCH_I) / (1.0 - DELTA_OMEGA) - G_EARLY * OR_0_VED
 OM_DE_0_VED = (
     1.0 - G_POL_0 * (OM_PHYS_THEORY + OR_0_VED) - DELTA_OMEGA * S_AT_0 - C_I_VED * (1.0 - S_AT_0)
@@ -101,12 +111,11 @@ def h_lcdm(z):
 
 
 def h_ved_direct_sum(z):
-    """Direct-Sum Single-Metric VED Hubble rate H_VED(z) (Eqs. 132-133)."""
+    """Direct-Sum Single-Metric VED Hubble rate H_VED(z) (Eqs. 134-135)."""
     z_arr = np.asarray(z, dtype=float)
     s_val = safe_sigmoid((Z_TRANS - z_arr) / WIDTH)
-    gc = 1.0 / (1.0 - DELTA_EFF * (1.0 - s_val))
-    r = (1.0 + z_arr) / (1.0 + Z_C)
-    gp = 1.0 + (gc - 1.0) / np.sqrt(1.0 + r ** 8)
+    chi_g = (DELTA_EFF * (1.0 - s_val)) / (1.0 - DELTA_EFF * (1.0 - s_val))
+    gp = 1.0 + chi_g / np.sqrt(1.0 + (x_bi_ratio(z_arr) ** 2))
     fde = np.where(z_arr >= 5.0, F_DE_INF, FDE_SPLINE(np.minimum(z_arr, 5.0)))
     e2 = (
         gp * (OM_PHYS_THEORY * (1.0 + z_arr) ** 3 + OR_0_VED * (1.0 + z_arr) ** 4)
@@ -133,14 +142,14 @@ rchi2_vacuum = chi2_vacuum / dof
 p_val_vacuum = float(1.0 - chi2_dist.cdf(chi2_vacuum, df=dof))
 delta_aic = round(chi2_vacuum, 2) - round(chi2_planck, 2)
 
-print("\n--- COSMIC CHRONOMETER CONSISTENCY AUDIT (N = 31, k = 0, Table 6) ---")
+print("\n--- COSMIC CHRONOMETER CONSISTENCY AUDIT (N = 31, k = 0, Table 6 & Table 8) ---")
 print(f"Planck Prior (67.36):   Chi2 = {chi2_planck:6.2f} | Chi2_nu = {rchi2_planck:.2f} | AIC = {chi2_planck:6.2f}")
 print(f"VED Direct-Sum (73.61): Chi2 = {chi2_vacuum:6.2f} | Chi2_nu = {rchi2_vacuum:.2f} | AIC = {chi2_vacuum:6.2f}")
 print(f"Out-of-Sample Offset:   Delta AIC = {delta_aic:+.2f} | Goodness-of-Fit p = {p_val_vacuum:.3f} (> 0.60)")
 
 if rchi2_vacuum < 1.0 and p_val_vacuum > 0.60:
-    print("\nVERDICT: CONSISTENT (chi^2_nu = 0.89 < 1.0, p = 0.64 > 0.60).")
-    print("Reproduces Section 8.2 Table 6 (27.67, 0.89, +12.77) with zero CC-fitted parameters.")
+    print(f"\nVERDICT: CONSISTENT (chi^2_nu = {rchi2_vacuum:.2f} < 1.0, p = {p_val_vacuum:.2f} > 0.60).")
+    print(f"Reproduces Section 8.2 Table 6 ({chi2_vacuum:.2f}, {rchi2_vacuum:.2f}, {delta_aic:+.2f}) with zero CC-fitted parameters.")
 else:
     print(f"\nVERDICT: CHECK PARAMETERS (Chi2_nu = {rchi2_vacuum:.2f})")
 
