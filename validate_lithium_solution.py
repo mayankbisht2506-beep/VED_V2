@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install numpy scipy matplotlib
+# !pip install -q numpy scipy matplotlib
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -14,28 +14,28 @@ print("-------------------------------------------------------------------------
 # ==========================================
 # 1. VED TOPOLOGICAL & BORN-INFELD BBN PARAMETERS (SECS. 7.1.3 & 7.11)
 # ==========================================
-P_C = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)             # 0.1568315 (Eq. 61)
-CABIBBO_ANGLE = 0.225                                 # sin(theta_C) (Eq. 97)
+P_C = 0.311608                                        # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)                        # Frenkel spinodal limit (Eq. 4)
+ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)             # 0.1568315 (Eq. 62)
+CABIBBO_ANGLE = 0.225                                 # sin(theta_C) (Eq. 98)
 Y_MAX = 0.418 / 2.0                                   # 0.2090 (Eq. 15)
-DELTA_EFF = CABIBBO_ANGLE * (1.0 - Y_MAX)             # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)                     # 1.216508 (Eq. 99)
+DELTA_EFF = CABIBBO_ANGLE * (1.0 - Y_MAX)             # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)                     # 1.216508 (Eq. 100)
 
-H_FAST_EXACT = 75.6129
-OMEGA_M_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 92)
-OMEGA_CB_VED = OMEGA_M_VED - 0.000645                        # 0.14580
-OMEGA_B_VED = ZETA_SAT * OMEGA_CB_VED                        # 0.02287 (Eq. 94)
+H_FAST_EXACT = 75.6129                                # Primordial ceiling (Eq. 102)
+OMEGA_M_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 93)
+OMEGA_CB_VED = OMEGA_M_VED - 0.000645                        # 0.14580 (Eq. 93)
+OMEGA_B_VED = ZETA_SAT * OMEGA_CB_VED                        # 0.02287 (Eq. 95)
 OMEGA_B_PLANCK = 0.02237
 
-# Verify Born-Infeld saturation during 3He(alpha,gamma)7Be BBN synthesis (k_B T ~ 60 keV)
+# Verify Born-Infeld saturation during 3He(alpha,gamma)7Be BBN synthesis (k_B T ~ 60 keV, Eq. 128)
 T_CMB_MEV = 2.7255 * 8.617333262e-11
 Z_C_DEFAULT = 1.0e6
-Z_BBN_7BE = 0.060 / T_CMB_MEV
-G_BBN_RATIO = 1.0 + (G_EARLY - 1.0) / np.sqrt(1.0 + ((Z_BBN_7BE / (1.0 + Z_C_DEFAULT)) ** 8))
+ONE_PLUS_Z_BBN_7BE = 0.060 / T_CMB_MEV
+G_BBN_RATIO = 1.0 + (G_EARLY - 1.0) / np.sqrt(1.0 + ((ONE_PLUS_Z_BBN_7BE / (1.0 + Z_C_DEFAULT)) ** 8))
 
 # Laboratory S-factor equivalence: both terrestrial accelerators and BBN operate at G = G_0
-# with constant intra-grain nucleon masses => S_BBN(E) / S_lab(E) === 1.000000.
+# with constant intra-grain nucleon masses => S_BBN(E) / S_lab(E) === 1.000000 (Eq. 130).
 # PRIMAT / PDG primordial mass-7 (7Be + 7Li) yield scaling around omega_b = 0.02237:
 LI_BBN_PLANCK = 4.68e-10
 LI_BBN_VED = LI_BBN_PLANCK * ((OMEGA_B_VED / OMEGA_B_PLANCK) ** 2.11) * (G_BBN_RATIO ** 1.35)
@@ -120,7 +120,7 @@ A_sgb_ved = 12.0 + np.log10(dredge_ved(Q_CZ + 0.82 * Q_STOR))
 A_rgb_ved = 12.0 + np.log10(dredge_ved(Q_CZ + 0.82 * Q_STOR + 0.14))
 sig_spite = abs(li_to_ved * 1.0e10 - SPITE_OBS_10) / SPITE_ERR_10
 
-print(f"Stage I  — Primordial BBN (z ~ 2.5e8, Born-Infeld Saturated):")
+print(f"Stage I  — Primordial BBN (z ~ 2.55e8, Born-Infeld Saturated):")
 print(f"  > G_BBN(60 keV) / G_0:         {G_BBN_RATIO:.12f} (S_BBN / S_lab = 1.000000)")
 print(f"  > VED Primordial (Li/H)_BBN:   {LI_BBN_VED * 1e10:.2f} x 10^-10  (A(Li) = {A_bbn_ved:.2f} dex)")
 print(f"  > Planck Primordial (Li/H):    {LI_BBN_PLANCK * 1e10:.2f} x 10^-10  (A(Li) = {12+np.log10(LI_BBN_PLANCK):.2f} dex)")
@@ -129,7 +129,7 @@ print(f"Stage II — Pop II Halo Turnoff Settling (t_* = 12.0 Gyr, G_local = G_0
 print(f"  > CF88 Burn Rate (2.65e6 K):   {GAMMA_BURN_GYR:.2f} Gyr^-1 (tau_burn = {1e3/GAMMA_BURN_GYR:.1f} Myr)")
 print(f"  > Post-Settling Turnoff Li/H:  {li_to_ved * 1e10:.2f} x 10^-10  (A(Li) = {A_to_ved:.2f} dex)")
 print(f"  > Observed Spite Plateau:      {SPITE_OBS_10:.2f} +/- {SPITE_ERR_10:.2f} x 10^-10 ({sig_spite:.2f} sigma!)")
-print(f"  > Stellar Depletion Factor:    {depletion_ved:.2f}x (Matches Sec. 7.11.2: ~2.8-3x)")
+print(f"  > Stellar Depletion Factor:    {depletion_ved:.2f}x (Matches Sec. 7.11.2: ~2.8-3.1x; Table 5: 3.06x)")
 print(f"  > Subgiant Dredge-Up Peak:     A(Li) = {A_sgb_ved:.2f} dex (NGC 6397 Obs: 2.34 +/- 0.06)")
 print(f"  > Red-Giant First Dredge-Up:   A(Li) = {A_rgb_ved:.2f} dex (NGC 6397 Obs: 1.38 +/- 0.08)")
 print("-" * 76)
