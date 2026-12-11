@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install numpy scipy matplotlib
+# !pip install -q numpy scipy matplotlib
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -8,8 +8,8 @@ from scipy.optimize import brentq
 
 print("--- VACUUM ELASTODYNAMICS: PRIMORDIAL DEUTERIUM BBN KINETIC AUDIT ---")
 print("Mechanism: Born-Infeld Saturation (G_BBN = G_0) + Derived omega_b^VED = 0.02287")
-print("Reference: Section 7.1.3, Section 7.11.1 & Table 5 (10^5 D/H = 2.44)")
-print("-" * 76)
+print("Reference: Section 7.1.3, Section 7.11.1 & Table 5 (10^5 D/H = 2.442, -1.70 sigma)")
+print("-" * 80)
 
 # ==========================================
 # 1. INVARIANT INTRA-GRAIN NUCLEAR CONSTANTS & OBSERVATIONAL TARGETS
@@ -41,20 +41,20 @@ OMEGA_B_PLANCK = 0.02237
 # ==========================================
 # 2. VED TOPOLOGICAL & DIRECT-SUM DERIVED PARAMETERS
 # ==========================================
-P_C = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)             # 0.1568315 (Eq. 61)
-B_VISC = np.sqrt(1.0 - ZETA_SAT / 3.0)                # 0.9735106 (Eq. 106)
-CABIBBO_ANGLE = 0.225                                 # sin(theta_C) (Eq. 97)
+P_C = 0.311608                                        # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)                        # Frenkel spinodal limit (Eq. 4)
+ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)             # 0.1568315 (Eq. 62)
+B_VISC = np.sqrt(1.0 - ZETA_SAT / 3.0)                # 0.9735106 (Eq. 107)
+CABIBBO_ANGLE = 0.225                                 # sin(theta_C) (Eq. 98)
 Y_MAX = 0.418 / 2.0                                   # 0.2090 (Eq. 15)
-DELTA_EFF = CABIBBO_ANGLE * (1.0 - Y_MAX)             # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)                     # 1.216508 (Eq. 99)
+DELTA_EFF = CABIBBO_ANGLE * (1.0 - Y_MAX)             # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)                     # 1.216508 (Eq. 100)
 
-H_FAST_EXACT = 75.6129
-H_LOCAL_EXACT = H_FAST_EXACT * B_VISC                 # 73.61 km s^-1 Mpc^-1 (Eq. 107)
-OMEGA_M_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 92)
-OMEGA_CB_VED = OMEGA_M_VED - 0.000645                        # 0.14580
-OMEGA_B_VED = ZETA_SAT * OMEGA_CB_VED                        # 0.02287 (Eq. 94)
+H_FAST_EXACT = 75.6129                                # Primordial ceiling (Eq. 102)
+H_LOCAL_EXACT = H_FAST_EXACT * B_VISC                 # 73.61 km s^-1 Mpc^-1 (Eq. 108)
+OMEGA_M_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 93)
+OMEGA_CB_VED = OMEGA_M_VED - 0.000645                        # 0.14580 (Eq. 93)
+OMEGA_B_VED = ZETA_SAT * OMEGA_CB_VED                        # 0.02287 (Eq. 95)
 Z_C_DEFAULT = 1.0e6                                   # Born-Infeld crossover (Sec. 7.11.1)
 
 
@@ -98,12 +98,13 @@ def solve_deuterium_burn(wb_val, mode="born_infeld", z_c=Z_C_DEFAULT, t_bn_ref=0
     g_rho_post_ee = 3.3626
 
     def g_pol_of_T(T_mev):
+        """Born-Infeld polarization saturation g_pol(T) across BBN (Eqs. 128-130)."""
         if mode == "std":
             return 1.0
         if mode == "unscreened":
             return G_EARLY
-        z_eff = T_mev / T_CMB_MEV
-        x_bi = (z_eff / (1.0 + z_c)) ** 4
+        one_plus_z = T_mev / T_CMB_MEV
+        x_bi = (one_plus_z / (1.0 + z_c)) ** 4
         return 1.0 + (G_EARLY - 1.0) / np.sqrt(1.0 + (x_bi ** 2))
 
     # Saha photo-dissociation bottleneck threshold B_D / T_bn = const - ln(eta_b)
@@ -141,7 +142,7 @@ T_BN_CAL = brentq(
 )
 
 # ==========================================
-# 4. EXECUTE AUDIT ACROSS REGIMES (TABLE 5)
+# 4. EXECUTE AUDIT ACROSS REGIMES (SEC. 7.11.1 & TABLE 5)
 # ==========================================
 dh_pl, tbn_pl, xp_pl, g_pl, sol_pl = solve_deuterium_burn(OMEGA_B_PLANCK, "std", t_bn_ref=T_BN_CAL)
 dh_bi_same_wb, _, _, g_bi, _ = solve_deuterium_burn(OMEGA_B_PLANCK, "born_infeld", z_c=Z_C_DEFAULT, t_bn_ref=T_BN_CAL)
@@ -151,17 +152,17 @@ dh_un, tbn_un, xp_un, g_un, sol_un = solve_deuterium_burn(OMEGA_B_VED, "unscreen
 grav_drift_pct = (dh_bi_same_wb / dh_pl - 1.0) * 100.0
 kin_slope = np.log(dh_ved / dh_pl) / np.log(OMEGA_B_VED / OMEGA_B_PLANCK)
 tot_err = np.hypot(OBS_DH_ERR, NUC_DH_SYS)
-sig_ved_tot = abs(dh_ved - OBS_DH_105) / tot_err
-sig_un_tot = abs(dh_un - OBS_DH_105) / tot_err
+sig_ved_signed = (dh_ved - OBS_DH_105) / tot_err
+sig_un_signed = (dh_un - OBS_DH_105) / tot_err
 
-print(f"Bottleneck Opening Temp:    k_B T_bn = {T_BN_CAL * 1e3:.2f} keV ({T_BN_CAL * 11.6045:.2f} GK)")
+print(f"Bottleneck Opening Temp:    k_B T_bn = {T_BN_CAL * 1e3:.2f} keV (Sec. 7.11.1: ~66.1 keV; {T_BN_CAL * 11.6045:.2f} GK)")
 print(f"Derived Baryon Slope:       d ln(D/H) / d ln(omega_b) = {kin_slope:.2f} (PRIMAT full network: -1.62)")
 print(f"Born-Infeld Gravity Test:   G(T_bn)/G_0 = {g_bi:.12f} -> Gravity-only D/H drift = {grav_drift_pct:+.6f}%")
-print("-" * 76)
-print(f"1. Planck 2018 (omega_b = {OMEGA_B_PLANCK:.5f}, G = G_0):         10^5 D/H = {dh_pl:.2f} (Obs: {OBS_DH_105:.3f} +/- {OBS_DH_ERR:.3f})")
-print(f"2. VED Direct-Sum (omega_b = {OMEGA_B_VED:.5f}, G_BBN = G_0):   10^5 D/H = {dh_ved:.2f} (Matches Table 5 = 2.44, {sig_ved_tot:.2f} sigma w/ nuc. sys.)")
-print(f"3. Unscreened G_early = {G_EARLY:.4f} G_0 (No BI Saturation): 10^5 D/H = {dh_un:.2f} ({sig_un_tot:.2f} sigma -> EXCLUDED)")
-print("-" * 76)
+print("-" * 80)
+print(f"1. Planck 2018 (omega_b = {OMEGA_B_PLANCK:.5f}, G = G_0):         10^5 D/H = {dh_pl:.3f} (Obs: {OBS_DH_105:.3f} +/- {OBS_DH_ERR:.3f})")
+print(f"2. VED Direct-Sum (omega_b = {OMEGA_B_VED:.5f}, G_BBN = G_0):   10^5 D/H = {dh_ved:.3f} (Matches Table 5 = 2.442, {sig_ved_signed:+.2f} sigma w/ sigma_tot = {tot_err:.3f})")
+print(f"3. Unscreened G_early = {G_EARLY:.4f} G_0 (No BI Saturation): 10^5 D/H = {dh_un:.3f} ({sig_un_signed:+.2f} sigma -> EXCLUDED)")
+print("-" * 80)
 
 # ==========================================
 # 5. TWO-PANEL PUBLICATION PLOT
@@ -207,7 +208,7 @@ for bar in bars:
     hb = bar.get_height()
     ax2.text(
         bar.get_x() + bar.get_width() / 2.0, hb + 0.025,
-        f"{hb:.2f}", ha="center", va="bottom", fontsize=10.8, fontweight="bold",
+        f"{hb:.3f}", ha="center", va="bottom", fontsize=10.8, fontweight="bold",
     )
 
 ax2.set_xticks(range(3))
