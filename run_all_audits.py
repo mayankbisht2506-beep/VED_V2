@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""
+Vacuum Elastodynamics (VED) — Master 25-Script Verification & Audit Driver
+Reference: Vacuum_Elastodynamics_Ultra_Updated (3).pdf
+
+Executes all 25 validation scripts in /src/ headlessly (MPLBACKEND=Agg), performing:
+  1. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
+     and obsolete pre-Direct-Sum constants such as 72.67, 74.65, 0.3639, 0.04959, Vainshtein).
+  2. Subprocess execution with configurable per-script timeouts and /data/ cache linking.
+  3. Output numerical hygiene checks (exit code, NaN/Inf overflow detection, FAIL verdicts).
+  4. Manuscript benchmark regex matching and freshly written figure asset verification.
+  5. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
+"""
+
+import argparse
+import ast
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, asdict
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+
+@dataclass(frozen=True)
+class AuditSpec:
+    index: int
+    category: str
+    filename: str
+    manuscript_ref: str
+    objective: str
+    benchmark_regex: str
+    expected_assets: Tuple[str, ...] = ()
+    default_timeout_s: int = 240
+    is_heavy_mcmc: bool = False
+
+
+# =============================================================================
+# CANONICAL 25-SCRIPT VALIDATION CATALOG (MATCHES UPDATED README.md & (3).pdf)
+# =============================================================================
+AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
+    # 1. Core Resolution (H0 & S8 Tensions) — 4 Scripts
+    AuditSpec(
+        1, "1. Core Resolution (H0 & S8)",
+        "Gravity_Boost.py", "Secs. 7.2 & 8.3.1 (Eqs. 100-108)",
+        "Direct-Sum H0 shift via Epoch I gravitational permittivity",
+        r"(75\.61|73\.61|1\.2165)", (),
+    ),
+    AuditSpec(
+        2, "1. Core Resolution (H0 & S8)",
+        "S8_KiDS_DES.py", "Secs. 7.6-7.7 (Eqs. 118-124)",
+        "Weak-lensing S8 reconciliation via pure quadratic drag",
+        r"(0\.773|0\.766|0\.777|0\.815)", (),
+    ),
+    AuditSpec(
+        3, "1. Core Resolution (H0 & S8)",
+        "generate_Figure3a_tension.py", "Sec. 8.3.4, Fig. 3 Top, Tabs. 7-8",
+        "Pantheon+ Test II: Zero-parameter 42-host Cepheid calibration",
+        r"-27\.33", ("Figure3a_Metric.png",),
+    ),
+    AuditSpec(
+        4, "1. Core Resolution (H0 & S8)",
+        "validate_vacuum_tension_resolution.py", "Sec. 8.3.3, Table 7",
+        "Pantheon+ Test I: Raw N=1701 Cholesky covariance stress test",
+        r"(-2565\.0|-2565\.1|73\.42|1762\.4)", (),
+    ),
+
+    # 2. Microphysics, Dark Sector & Fundamental Constants — 6 Scripts
+    AuditSpec(
+        5, "2. Microphysics & Dark Sector",
+        "generate_Figure1_lattice_simulation.py", "Secs. 5.1-5.2, Tab. 1, Fig. 1",
+        "Frenkel lepton sum rule (98.54%) & 4th-gen spinodal fold",
+        r"(0\.0033%|0\.15683|98\.54%|5\.96)", ("Fig1.png",),
+    ),
+    AuditSpec(
+        6, "2. Microphysics & Dark Sector",
+        "audit_dm_xenon_vs_argon.py", "Secs. 6.6 & 6.7.4 (Eqs. 81, 89)",
+        "Asymmetric Dirac vacancy (1002.4 GeV): LUX-ZEPLIN vs. Argon",
+        r"(1002\.4|278\.5|0\.000000)", ("Figure_DM_Xenon_vs_Argon.png",),
+    ),
+    AuditSpec(
+        7, "2. Microphysics & Dark Sector",
+        "validate_lithium_solution.py", "Sec. 7.11.2, Table 5",
+        "Born-Infeld G_BBN=G_0 + Pop II atomic diffusion & NGC 6397",
+        r"(1\.60|3\.06|2\.39|0\.07)", (),
+    ),
+    AuditSpec(
+        8, "2. Microphysics & Dark Sector",
+        "validate_deuterium_robust.py", "Sec. 7.11.1, Table 5",
+        "Post-bottleneck LUNA/PArthENoPE Gamow Deuterium burn kinetics",
+        r"(2\.442|1\.70|0\.02287)", (),
+    ),
+    AuditSpec(
+        9, "2. Microphysics & Dark Sector",
+        "validate_BBN_stability.py", "Sec. 7.11.1 (Eqs. 128-130), Tab. 5",
+        "Weinberg-Coulomb n<->p freeze-out & Born-Infeld NEC check",
+        r"0\.2451", ("validate_BBN_stability.png",),
+    ),
+    AuditSpec(
+        10, "2. Microphysics & Dark Sector",
+        "generate_Figure5_validate_vacuum_fracture.py", "Secs. 8.8.1-8.8.2, Fig. 5",
+        "CMS Open Data (N=2304) sub-TeV elastic control (< 2.005 TeV)",
+        r"(2304|2004\.8|2\.005)", ("vacuum_fracture_test.png",),
+    ),
+
+    # 3. Consistency Checks (Safety Mechanisms) — 8 Scripts
+    AuditSpec(
+        11, "3. Consistency & Safety Checks",
+        "verify_CMB_geometric_scaling.py", "Sec. 7.6.3 (Eq. 121)",
+        "Constant-mass Kaiser Silk damping & compensating tilt n_s",
+        r"(0\.9522|0\.9602|0\.989)", (),
+    ),
+    AuditSpec(
+        12, "3. Consistency & Safety Checks",
+        "hyperuniform_screening_check.py", "Sec. 8.1.1 (Eqs. 131-133), App. G",
+        "Eshelby-Gauss vacuole closure & Cassini / Eot-Wash bounds",
+        r"(5\.12?e-33|8\.82e-12|38\.6)", ("Figure_EshelbyGauss_Cassini_Screening.pdf",),
+    ),
+    AuditSpec(
+        13, "3. Consistency & Safety Checks",
+        "validate_CMB_invariance.py", "Secs. 7.2.2 & 7.10 (Eqs. 126-127)",
+        "Simultaneous massive-neutrino Direct-Sum CMB theta_* lock",
+        r"(129\.92|132\.30|12479\.4)", (),
+    ),
+    AuditSpec(
+        14, "3. Consistency & Safety Checks",
+        "validate_jerk_stability.py", "Sec. 8.7 (Eq. 134)",
+        "C^inf-smooth third-derivative cosmographic jerk stability",
+        r"(1\.115|2\.01|-0\.38)", (),
+    ),
+    AuditSpec(
+        15, "3. Consistency & Safety Checks",
+        "Universe_age.py", "Secs. 7.2 & 8.2",
+        "Direct-Sum cosmic expansion age vs. G_local=G_0 halo clocks",
+        r"(12\.49|12\.488)", (),
+    ),
+    AuditSpec(
+        16, "3. Consistency & Safety Checks",
+        "validate_ISW_stability.py", "Sec. 9.12 (Eqs. 122, 124, 134)",
+        "Multi-scale Weyl decay: Low-z galaxy & supervoid ISW",
+        r"(1\.3[01]|2\.52|1\.86|2\.68)", ("Figure_ISW_Convolved_Observational.pdf",),
+    ),
+    AuditSpec(
+        17, "3. Consistency & Safety Checks",
+        "generate_Figure3b_validate_shape.py", "Sec. 8.3.5 (Eq. 137), Fig. 3 Bot",
+        "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580)",
+        r"(\+1\.34|1388\.66|\+2\.25)", ("Figure3b_Pantheon_Shape.png",),
+    ),
+    AuditSpec(
+        18, "3. Consistency & Safety Checks",
+        "hubble_transition_model.py", "Secs. 7.2 & 8.3.1 (Eqs. 134-135)",
+        "Continuous Direct-Sum percolation braking across z=0.641",
+        r"(75\.61|73\.61|0\.3226)", ("Hubble_Transition_Updated.pdf",),
+    ),
+
+    # 4. Observational Probes (BAO, Growth, High-z Halos, Chronometers) — 5 Scripts
+    AuditSpec(
+        19, "4. Observational Probes",
+        "validate_Pk_screening.py", "Sec. 7.6.2 (Eq. 120)",
+        "Matter-radiation equality multipole l_eq & 3D P(k) turnover",
+        r"(3500|3499|1\.033|1\.0158)", (),
+    ),
+    AuditSpec(
+        20, "4. Observational Probes",
+        "validate_BAO_ladder.py", "Sec. 7.10.3, Table 4 & Table 8",
+        "Cross-epoch BAO (r_d=132.30): 16-pt DR1 & 13-bin DESI DR2",
+        r"(37\.4[012]|\+60\.59|\+27\.[678])", ("Figure_BAO_Unified_Audit_Exact.pdf",),
+    ),
+    AuditSpec(
+        21, "4. Observational Probes",
+        "validate_growth_numerical.py", "Secs. 7.6.1 & 7.7 (Eqs. 118, 124)",
+        "Environmental linear vs. collapsing-halo infall growth f*sigma8",
+        r"(-0\.75|0\.490|0\.505|0\.419)", (),
+    ),
+    AuditSpec(
+        22, "4. Observational Probes",
+        "validate_JWST_growth.py", "Sec. 9.10.1 (Eq. 152)",
+        "JWST z>=10 halo assembly via pre-jamming tilt (Delta n_s=+0.024)",
+        r"(1\.053|2\.33|2\.87|0\.9888|0\.989)", ("Figure_JWST_RarePeak_Tilt_Resolution.pdf",),
+    ),
+    AuditSpec(
+        23, "4. Observational Probes",
+        "cosmic_chronometers_test.py", "Sec. 8.2, Table 6",
+        "Out-of-sample Cosmic Chronometers (N=31, k=0, G_local=G_0)",
+        r"(27\.67|0\.89|0\.64|\+12\.78)", (),
+    ),
+
+    # 5. Global Statistical Verdict — 2 Scripts
+    AuditSpec(
+        24, "5. Global Statistical Verdict",
+        "validate_global_stats.py", "Sec. 9.11, Table 8",
+        "Live non-overlapping multi-probe Delta chi^2 budget (k=0)",
+        r"(\+13\.7[38]|\+46\.6[23]|-27\.33)", (),
+    ),
+    AuditSpec(
+        25, "5. Global Statistical Verdict",
+        "generate_Figure4_MCMC_validation.py", "Sec. 8.5, Fig. 4",
+        "CMB-blind Joint MCMC (N=1657 SN + 31 CC, M_B marginalized)",
+        r"(72\.20|0\.316|27\.67)", ("MCMC_Plot.png",),
+        default_timeout_s=1200, is_heavy_mcmc=True,
+    ),
+)
+
+
+# =============================================================================
+# PRE-FLIGHT SOURCE & RUNTIME OUTPUT HYGIENE ANALYZERS
+# =============================================================================
+LEGACY_PATTERNS: Tuple[Tuple[str, str], ...] = (
+    (r"\b72\.67\b", "obsolete H_local = 72.67 (finalized Direct-Sum: 73.61)"),
+    (r"\b74\.65\b", "obsolete H_fast = 74.65 (finalized Direct-Sum: 75.61)"),
+    (r"\b0\.3639\b", "obsolete Om_eff = 0.3639 (finalized Direct-Sum: 0.3226)"),
+    (r"\b0\.04959\b", "rejected naive Ob0 = 0.04959 (finalized Eq. 96: 0.0422)"),
+    (r"\b133\.4\b", "obsolete r_s = 133.4 Mpc (finalized Eq. 126: r_d = 132.30 Mpc)"),
+    (r"get_vainshtein_radius", "excluded Galileon/Vainshtein prototype (finalized: Eshelby-Gauss)"),
+    (r"G_RATIO\s*\*\*\s*ALPHA_THOMSON", "excluded G^4 stellar brightening (finalized: G_local === G_0)"),
+)
+
+CORRUPTED_CONTINUATION_RE = re.compile(
+    r"^\s*-\s*(np\.(concatenate|diff|sqrt)|quad\(|coulomb_fermi_factor\(|"
+    r"\(1\.0\s*\+\s*np\.exp)",
+    re.MULTILINE,
+)
+
+# Matches numerical NaN/Inf in value positions (= nan, : nan, | nan, = inf) without flagging prose ("Z_eff -> inf")
+NAN_INF_OUT_RE = re.compile(
+    r"(?:[=:|]\s*)(?:\+|-)?(?:nan|inf)\b",
+    re.IGNORECASE,
+)
+
+EXPLICIT_FAIL_OUT_RE = re.compile(
+    r"(\[FAIL\]|VERDICT:\s*FAIL|Model fails global audit|Traceback \(most recent call last\))",
+    re.IGNORECASE,
+)
+
+
+def preflight_inspect(script_path: Path) -> Tuple[Optional[str], List[str]]:
+    """
+    Returns (fatal_syntax_error, list_of_warnings) before spawning subprocess.
+    Catches uncommented '!pip' lines, AST syntax errors, Markdown '-' corruptions,
+    and legacy pre-Direct-Sum constants.
+    """
+    source = script_path.read_text(encoding="utf-8", errors="replace")
+    warnings_found: List[str] = []
+
+    for lineno, line in enumerate(source.splitlines(), start=1):
+        if re.match(r"^\s*!pip\b", line):
+            return (f"Line {lineno}: uncommented notebook shell magic '!pip' (SyntaxError in Python)", warnings_found)
+
+    try:
+        ast.parse(source, filename=str(script_path))
+    except SyntaxError as exc:
+        return (f"SyntaxError at line {exc.lineno}: {exc.msg}", warnings_found)
+
+    if CORRUPTED_CONTINUATION_RE.search(source):
+        warnings_found.append("Suspected Markdown '* ' -> '- ' continuation-line subtraction corruption")
+
+    for pat, msg in LEGACY_PATTERNS:
+        if re.search(pat, source):
+            warnings_found.append(f"Legacy constant detected: {msg}")
+
+    return (None, warnings_found)
+
+
+@dataclass
+class AuditResult:
+    index: int
+    category: str
+    filename: str
+    manuscript_ref: str
+    status: str           # PASS | WARN | FAIL | SKIP | MISSING
+    elapsed_s: float
+    return_code: Optional[int]
+    benchmark_matched: bool
+    assets_verified: str
+    notes: str
+    log_file: str
+
+
+def resolve_script_path(src_dir: Path, fallback_dir: Path, filename: str) -> Optional[Path]:
+    candidate_src = src_dir / filename
+    if candidate_src.is_file():
+        return candidate_src
+    candidate_root = fallback_dir / filename
+    if candidate_root.is_file():
+        return candidate_root
+    return None
+
+
+def link_cached_datasets(work_dir: Path, data_dir: Path) -> None:
+    """Exposes cached files in /data/ inside work_dir to avoid redundant downloads."""
+    if not data_dir.is_dir() or data_dir.resolve() == work_dir.resolve():
+        return
+    for cache_name in ("Pantheon+SH0ES.dat", "Pantheon+SH0ES_STAT+SYS.cov", "Zmumu.root"):
+        src_file = data_dir / cache_name
+        dst_file = work_dir / cache_name
+        if src_file.is_file() and not dst_file.exists():
+            try:
+                dst_file.symlink_to(src_file.resolve())
+            except OSError:
+                # Fallback for Windows environments without symlink privileges
+                shutil.copy2(src_file, dst_file)
+
+
+def run_single_audit(
+    spec: AuditSpec,
+    script_path: Optional[Path],
+    work_dir: Path,
+    log_dir: Path,
+    skip_mcmc: bool,
+    timeout_override: Optional[int],
+    strict_mode: bool,
+) -> AuditResult:
+    log_path = log_dir / f"{spec.index:02d}_{Path(spec.filename).stem}.log"
+
+    if script_path is None:
+        return AuditResult(
+            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            "MISSING", 0.0, None, False, "-",
+            "Script file not found in /src/ or working directory", "",
+        )
+
+    if skip_mcmc and spec.is_heavy_mcmc:
+        return AuditResult(
+            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            "SKIP", 0.0, None, False, "-",
+            "Skipped via --skip-mcmc (10,000-step emcee chain)", "",
+        )
+
+    fatal_err, pre_warnings = preflight_inspect(script_path)
+    if fatal_err is not None:
+        log_path.write_text(f"PRE-FLIGHT SYNTAX FAILURE:\n{fatal_err}\n", encoding="utf-8")
+        return AuditResult(
+            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            "FAIL", 0.0, -1, False, "-", fatal_err, str(log_path),
+        )
+
+    env = os.environ.copy()
+    env["MPLBACKEND"] = "Agg"
+    env["PYTHONUNBUFFERED"] = "1"
+
+    timeout_s = timeout_override if timeout_override is not None else spec.default_timeout_s
+    wall_t0 = time.time()
+    t_start = time.perf_counter()
+
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(script_path.resolve())],
+            cwd=str(work_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+        )
+        elapsed = time.perf_counter() - t_start
+        combined_out = (proc.stdout or "") + ("\n--- STDERR ---\n" + proc.stderr if proc.stderr else "")
+        log_path.write_text(combined_out, encoding="utf-8")
+    except subprocess.TimeoutExpired as exc:
+        elapsed = time.perf_counter() - t_start
+        partial = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
+        log_path.write_text(f"TIMEOUT AFTER {timeout_s}s\n{partial}", encoding="utf-8")
+        return AuditResult(
+            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            "FAIL", elapsed, None, False, "-",
+            f"Timed out after {timeout_s}s", str(log_path),
+        )
+
+    notes_list: List[str] = list(pre_warnings)
+
+    # 1. Check exit status & explicit runtime failure markers
+    has_nan_inf = bool(NAN_INF_OUT_RE.search(proc.stdout or ""))
+    has_explicit_fail = bool(EXPLICIT_FAIL_OUT_RE.search(combined_out))
+    if has_nan_inf:
+        notes_list.append("NaN/Inf numerical overflow detected in stdout")
+    if has_explicit_fail and proc.returncode == 0:
+        notes_list.append("Explicit FAIL verdict detected in output")
+
+    # 2. Check expected benchmark regex
+    bench_ok = bool(re.search(spec.benchmark_regex, proc.stdout or ""))
+    if not bench_ok and proc.returncode == 0:
+        notes_list.append(f"Expected benchmark pattern '{spec.benchmark_regex}' not matched")
+
+    # 3. Check freshly written expected figure assets
+    if not spec.expected_assets:
+        assets_str = "n/a"
+    else:
+        fresh_count = 0
+        for asset in spec.expected_assets:
+            for candidate in (work_dir / asset, script_path.parent / asset):
+                if candidate.is_file() and candidate.stat().st_mtime >= (wall_t0 - 1.0):
+                    fresh_count += 1
+                    break
+        assets_str = f"{fresh_count}/{len(spec.expected_assets)}"
+        if fresh_count < len(spec.expected_assets):
+            notes_list.append(f"Missing or stale figure asset(s): {', '.join(spec.expected_assets)}")
+
+    # 4. Classify final verdict
+    if proc.returncode != 0 or has_nan_inf or has_explicit_fail:
+        if proc.returncode != 0:
+            err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+            last_line = err_tail[-1][:90] if err_tail else f"Exit code {proc.returncode}"
+            notes_list.insert(0, f"Exit {proc.returncode}: {last_line}")
+        status = "FAIL"
+    elif notes_list:
+        status = "FAIL" if strict_mode else "WARN"
+    else:
+        status = "PASS"
+
+    summary_note = "; ".join(notes_list) if notes_list else "Verified against (3).pdf"
+    return AuditResult(
+        spec.index, spec.category, spec.filename, spec.manuscript_ref,
+        status, elapsed, proc.returncode, bench_ok, assets_str,
+        summary_note, str(log_path),
+    )
+
+
+# =============================================================================
+# CONSOLIDATED REPORTING (TERMINAL, MARKDOWN & JSON)
+# =============================================================================
+def write_markdown_report(results: List[AuditResult], report_path: Path, total_s: float) -> None:
+    counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
+    lines = [
+        "# Vacuum Elastodynamics — Automated 25-Script Verification Report",
+        "",
+        f"- **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"- **Total Wall Time:** `{total_s:.2f} s`",
+        f"- **Summary:** `PASS = {counts['PASS']}` | `WARN = {counts['WARN']}` | "
+        f"`FAIL = {counts['FAIL']}` | `SKIP = {counts['SKIP']}` | `MISSING = {counts['MISSING']}`",
+        "",
+        "| # | Category | Script | Manuscript Ref | Status | Time (s) | Assets | Audit Notes |",
+        "|---:|:---|:---|:---|:---:|---:|:---:|:---|",
+    ]
+    for r in results:
+        safe_notes = r.notes.replace("|", "/")
+        lines.append(
+            f"| {r.index:02d} | {r.category} | `{r.filename}` | {r.manuscript_ref} | "
+            f"**{r.status}** | {r.elapsed_s:.2f} | {r.assets_verified} | {safe_notes} |"
+        )
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run all 25 Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
+    )
+    parser.add_argument("--src-dir", default="src", help="Directory containing the 25 Python scripts (default: src)")
+    parser.add_argument("--data-dir", default="data", help="Cached datasets directory (default: data)")
+    parser.add_argument("--work-dir", default=".", help="Working directory for execution & figure outputs (default: .)")
+    parser.add_argument("--log-dir", default="audit_logs", help="Directory for per-script stdout/stderr logs")
+    parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#25)")
+    parser.add_argument("--filter", default="", help="Run only scripts whose filename matches substring/regex")
+    parser.add_argument("--timeout", type=int, default=None, help="Override per-script timeout in seconds")
+    parser.add_argument("--strict", action="store_true", help="Treat WARN or MISSING scripts as hard failures")
+    parser.add_argument("--md-report", default="audit_verification_report.md", help="Output Markdown report path")
+    parser.add_argument("--json-report", default="audit_verification_report.json", help="Output JSON report path")
+    args = parser.parse_args(argv)
+
+    work_dir = Path(args.work_dir).resolve()
+    src_dir = Path(args.src_dir).resolve()
+    data_dir = Path(args.data_dir).resolve()
+    log_dir = Path(args.log_dir).resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    link_cached_datasets(work_dir, data_dir)
+
+    selected_specs = [
+        s for s in AUDIT_CATALOG
+        if (not args.filter or re.search(args.filter, s.filename, re.IGNORECASE))
+    ]
+
+    print("=" * 135)
+    print("   VACUUM ELASTODYNAMICS: MASTER 25-SCRIPT VERIFICATION & VALIDATION RUNNER")
+    print(f"   Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  Headless MPLBACKEND=Agg")
+    print("=" * 135)
+
+    suite_t0 = time.perf_counter()
+    results: List[AuditResult] = []
+    current_cat = ""
+
+    for spec in selected_specs:
+        if spec.category != current_cat:
+            current_cat = spec.category
+            print(f"\n[{current_cat.upper()}]")
+            print("-" * 135)
+            print(f"{'#':>2} | {'Script Filename':<45} | {'Status':<7} | {'Time':>7} | {'Asset':<5} | {'Verification Notes'}")
+            print("-" * 135)
+
+        script_path = resolve_script_path(src_dir, work_dir, spec.filename)
+        res = run_single_audit(
+            spec=spec,
+            script_path=script_path,
+            work_dir=work_dir,
+            log_dir=log_dir,
+            skip_mcmc=args.skip_mcmc,
+            timeout_override=args.timeout,
+            strict_mode=args.strict,
+        )
+        results.append(res)
+        note_short = res.notes if len(res.notes) <= 58 else res.notes[:55] + "..."
+        print(
+            f"{res.index:02d} | {res.filename:<45} | {res.status:<7} | "
+            f"{res.elapsed_s:6.2f}s | {res.assets_verified:<5} | {note_short}"
+        )
+
+    total_elapsed = time.perf_counter() - suite_t0
+    counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
+
+    md_path = work_dir / args.md_report
+    json_path = work_dir / args.json_report
+    write_markdown_report(results, md_path, total_elapsed)
+    json_path.write_text(
+        json.dumps(
+            {
+                "generated_at": dt.datetime.now().isoformat(),
+                "total_elapsed_s": round(total_elapsed, 3),
+                "counts": counts,
+                "results": [asdict(r) for r in results],
+            },
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    print("\n" + "=" * 135)
+    print(
+        f"CONSOLIDATED VERDICT ({len(results)} Scripts in {total_elapsed:.2f}s):  "
+        f"PASS = {counts['PASS']}  |  WARN = {counts['WARN']}  |  FAIL = {counts['FAIL']}  |  "
+        f"SKIP = {counts['SKIP']}  |  MISSING = {counts['MISSING']}"
+    )
+    print(f"Reports Exported: '{md_path.name}', '{json_path.name}', and logs in '{log_dir.name}/'")
+    print("=" * 135)
+
+    if counts["FAIL"] > 0:
+        return 1
+    if args.strict and (counts["WARN"] > 0 or counts["MISSING"] > 0):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
