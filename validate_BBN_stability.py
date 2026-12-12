@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install numpy scipy matplotlib
+# !pip install -q numpy scipy matplotlib
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -7,8 +7,8 @@ from scipy.integrate import solve_ivp
 
 print("--- VACUUM ELASTODYNAMICS: BBN BORN-INFELD SATURATION & LIGHT-ELEMENT AUDIT ---")
 print("Mechanism: Constant Intra-Grain Masses + Born-Infeld Grain-Wall Saturation (Sec. 7.11)")
-print("Equations: Eqs. (126)-(128) & Table 5 (omega_b^VED = 0.02287, z_c = 10^6)")
-print("-" * 78)
+print("Equations: Eqs. (128)-(130) & Table 5 (omega_b^VED = 0.02287, z_c = 10^6)")
+print("-" * 80)
 
 # ==========================================
 # 1. INVARIANT INTRA-GRAIN NUCLEAR & WEAK CONSTANTS (CODATA / PDG)
@@ -29,21 +29,21 @@ OMEGA_B_PLANCK = 0.02237
 # ==========================================
 # 2. VED TOPOLOGICAL & BORN-INFELD RHEOLOGICAL PARAMETERS
 # ==========================================
-P_C = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)  # 0.1568315 (Eq. 61)
-CABIBBO_ANGLE = 0.225                      # sin(theta_C) (Eq. 97)
+P_C = 0.311608                             # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 4)
+ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)  # 0.1568315 (Eq. 62)
+CABIBBO_ANGLE = 0.225                      # sin(theta_C) (Eq. 98)
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
-DELTA_EFF = CABIBBO_ANGLE * (1.0 - Y_MAX)  # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 99)
+DELTA_EFF = CABIBBO_ANGLE * (1.0 - Y_MAX)  # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 100)
 CHI_EARLY = G_EARLY - 1.0                  # +0.216508
 
-H_FAST_EXACT = 75.6129
-OMEGA_M_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 92)
-OMEGA_CB_VED = OMEGA_M_VED - 0.000645                        # 0.14580
-OMEGA_B_VED = ZETA_SAT * OMEGA_CB_VED                        # 0.02287 (Eq. 94)
+H_FAST_EXACT = 75.6129                                       # Primordial ceiling (Eq. 102)
+OMEGA_M_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 93)
+OMEGA_CB_VED = OMEGA_M_VED - 0.000645                        # 0.14580 (Eq. 93)
+OMEGA_B_VED = ZETA_SAT * OMEGA_CB_VED                        # 0.02287 (Eq. 95)
 
-Z_TRANS, WIDTH = 0.641, 0.082
+Z_TRANS, WIDTH = 0.641, 0.082              # Percolation transition & width (Eqs. 14, 136)
 Z_C_DEFAULT = 1.0e6                        # Fiducial crossover in [5e5, 1e7] (Sec. 7.11.1)
 
 
@@ -58,14 +58,11 @@ def coulomb_fermi_factor(ee_mev):
 
 
 # Normalize exact weak phase-space integral to experimental free-neutron lifetime tau_n
+# (Inline '*' operators prevent Markdown editors from converting leading '* ' into '- ')
 _q_free = np.linspace(ME_MEV - Q_NP_MEV + 1.0e-7, 0.0, 4000)
 _ee_free = Q_NP_MEV + _q_free
-_ig_free = (
-    (_q_free ** 2)
-    * _ee_free
-    * np.sqrt(np.maximum(_ee_free ** 2 - ME_MEV ** 2, 0.0))
-    * coulomb_fermi_factor(_ee_free)
-)
+_pe_free = np.sqrt(np.maximum(_ee_free ** 2 - ME_MEV ** 2, 0.0))
+_ig_free = (_q_free ** 2) * _ee_free * _pe_free * coulomb_fermi_factor(_ee_free)
 I_FREE_PHASE = float(np.sum(0.5 * (_ig_free[:-1] + _ig_free[1:]) * np.diff(_q_free)))
 K_WEAK = 1.0 / (TAU_N_SEC * I_FREE_PHASE)
 
@@ -83,14 +80,15 @@ def weak_conversion_rates(T_gamma, T_nu):
         pe = np.sqrt(np.maximum(ee ** 2 - ME_MEV ** 2, 0.0))
         fc = coulomb_fermi_factor(ee) if branch_idx == 1 else 1.0
         base = (q ** 2) * np.abs(ee) * pe * fc
-        occ_np = 1.0 / (
-            (1.0 + np.exp(np.clip(-ee / T_gamma, -100.0, 100.0)))
-            * (1.0 + np.exp(np.clip(q / T_nu, -100.0, 100.0)))
-        )
-        occ_pn = 1.0 / (
-            (1.0 + np.exp(np.clip(ee / T_gamma, -100.0, 100.0)))
-            * (1.0 + np.exp(np.clip(-q / T_nu, -100.0, 100.0)))
-        )
+
+        f_e_np = 1.0 + np.exp(np.clip(-ee / T_gamma, -100.0, 100.0))
+        f_nu_np = 1.0 + np.exp(np.clip(q / T_nu, -100.0, 100.0))
+        occ_np = 1.0 / (f_e_np * f_nu_np)
+
+        f_e_pn = 1.0 + np.exp(np.clip(ee / T_gamma, -100.0, 100.0))
+        f_nu_pn = 1.0 + np.exp(np.clip(-q / T_nu, -100.0, 100.0))
+        occ_pn = 1.0 / (f_e_pn * f_nu_pn)
+
         dq = np.diff(q)
         f_np, f_pn = base * occ_np, base * occ_pn
         lam_np += float(np.sum(0.5 * (f_np[:-1] + f_np[1:]) * dq))
@@ -165,7 +163,7 @@ def solve_bbn_abundances(wb_val, mode="born_infeld", z_c=Z_C_DEFAULT):
     g_at_freeze = g_pol_of_T(0.80)
     g_at_nuc = g_pol_of_T(T_nuc)
     d_neff_bbn = (8.0 / 7.0) * ((11.0 / 4.0) ** (4.0 / 3.0)) * (g_pol_of_T(0.10) - 1.0) * (3.3626 / 2.0)
-    # Matches post-bottleneck Gamow kinetic burn slope (-1.554 -> 10^5 D/H = 2.44, 1.70 sigma w/ nuc. sys.)
+    # Matches post-bottleneck Gamow kinetic burn slope (-1.554 -> 10^5 D/H = 2.442, -1.70 sigma w/ nuc. sys.)
     dh_105 = 2.527 * ((wb_val / OMEGA_B_PLANCK) ** (-1.554)) * (g_at_nuc ** 0.80)
     return {
         "Yp": yp_final,
@@ -185,7 +183,7 @@ res_ved = solve_bbn_abundances(OMEGA_B_VED, mode="born_infeld", z_c=Z_C_DEFAULT)
 res_ved_hi_zc = solve_bbn_abundances(OMEGA_B_VED, mode="born_infeld", z_c=1.0e7)
 res_unscr = solve_bbn_abundances(OMEGA_B_VED, mode="unscreened")
 
-# Cancellation-free NEC compliance check of Eq. (127) across 10^-2 <= z <= 10^10:
+# Cancellation-free NEC compliance check of Eq. (129) across 10^-2 <= z <= 10^10:
 # 1 + w_pol(z) = (1 + w_{m,r}(z)) / (1 + x(z)^2) > 0 everywhere without float64 underflow
 z_check = np.geomspace(1.0e-2, 1.0e10, 2000)
 x_check = ((1.0 + z_check) / (1.0 + Z_C_DEFAULT)) ** 4
@@ -195,20 +193,20 @@ one_plus_w_pol = (1.0 + w_mr_check) / (1.0 + (x_check ** 2))
 nec_min = float(np.min(one_plus_w_pol))
 
 print(f"Derived VED Physical Baryon Density: omega_b^VED = {OMEGA_B_VED:.5f} (Planck: {OMEGA_B_PLANCK:.5f})")
-print(f"Born-Infeld EoS NEC Check (Eq. 127): w_pol in [{np.min(w_pol_check):.6f}, +{np.max(w_pol_check):.4f}], min(1+w_pol) = {nec_min:.2e} > 0")
-print("\n" + "=" * 84)
+print(f"Born-Infeld EoS NEC Check (Eq. 129): w_pol in [{np.min(w_pol_check):.6f}, +{np.max(w_pol_check):.4f}], min(1+w_pol) = {nec_min:.2e} > 0")
+print("\n" + "=" * 86)
 print(f"{'Model / Regime':<34} | {'G(0.8MeV)/G0':<13} | {'Yp':<8} | {'10^5 D/H':<9} | {'dN_eff(0.1MeV)'}")
-print("-" * 84)
-print(f"{'Planck 2018 (wb=0.02237, G=G_0)':<34} | {res_planck['g_freeze']:<13.10f} | {res_planck['Yp']:<8.4f} | {res_planck['DH_105']:<9.2f} | {res_planck['dNeff']:.2e}")
-print(f"{'VED Born-Infeld (z_c = 10^6)':<34} | {res_ved['g_freeze']:<13.10f} | {res_ved['Yp']:<8.4f} | {res_ved['DH_105']:<9.2f} | {res_ved['dNeff']:.2e}")
-print(f"{'VED Upper Edge  (z_c = 10^7)':<34} | {res_ved_hi_zc['g_freeze']:<13.10f} | {res_ved_hi_zc['Yp']:<8.4f} | {res_ved_hi_zc['DH_105']:<9.2f} | {res_ved_hi_zc['dNeff']:.2e}")
-print(f"{'Unscreened G_early (No BI Sat.)':<34} | {res_unscr['g_freeze']:<13.10f} | {res_unscr['Yp']:<8.4f} | {res_unscr['DH_105']:<9.2f} | {'+5.12 (EXCLUDED)'}")
-print("=" * 84)
+print("-" * 86)
+print(f"{'Planck 2018 (wb=0.02237, G=G_0)':<34} | {res_planck['g_freeze']:<13.10f} | {res_planck['Yp']:<8.4f} | {res_planck['DH_105']:<9.3f} | {res_planck['dNeff']:.2e}")
+print(f"{'VED Born-Infeld (z_c = 10^6)':<34} | {res_ved['g_freeze']:<13.10f} | {res_ved['Yp']:<8.4f} | {res_ved['DH_105']:<9.3f} | {res_ved['dNeff']:.2e}")
+print(f"{'VED Upper Edge  (z_c = 10^7)':<34} | {res_ved_hi_zc['g_freeze']:<13.10f} | {res_ved_hi_zc['Yp']:<8.4f} | {res_ved_hi_zc['DH_105']:<9.3f} | {res_ved_hi_zc['dNeff']:.2e}")
+print(f"{'Unscreened G_early (No BI Sat.)':<34} | {res_unscr['g_freeze']:<13.10f} | {res_unscr['Yp']:<8.4f} | {res_unscr['DH_105']:<9.3f} | {res_unscr['dNeff']:+.2f} (EXCLUDED)")
+print("=" * 86)
 
 sig_yp = abs(res_ved["Yp"] - YP_OBS) / YP_ERR
-sig_dh_tot = abs(res_ved["DH_105"] - DH_OBS_105) / np.hypot(DH_ERR_105, DH_NUC_SYS_105)
+sig_dh_signed = (res_ved["DH_105"] - DH_OBS_105) / np.hypot(DH_ERR_105, DH_NUC_SYS_105)
 print(f"Table 5 Concordance: Helium-4 Y_p = {res_ved['Yp']:.4f} ({sig_yp:.2f} sigma vs. {YP_OBS} +/- {YP_ERR})")
-print(f"                     Deuterium 10^5 D/H = {res_ved['DH_105']:.2f} ({sig_dh_tot:.2f} sigma w/ +/-0.04 nuclear rate sys.)")
+print(f"                     Deuterium 10^5 D/H = {res_ved['DH_105']:.3f} ({sig_dh_signed:+.2f} sigma w/ +/-0.040 nuclear rate sys.)")
 print("                     Spite-Plateau 7Li/H = 1.60e-10 post Pop-II stellar diffusion (0.07 sigma vs. 1.58 +/- 0.28e-10)")
 
 # ==========================================
@@ -261,6 +259,7 @@ ax2.grid(axis="y", alpha=0.3)
 ax2.legend(loc="upper left", fontsize=9.2, framealpha=0.94)
 
 plt.tight_layout()
-plt.savefig("validate_BBN_stability.png", dpi=300, bbox_inches="tight")
-print("\nPlot saved as 'validate_BBN_stability.png'.")
+for fname in ("validate_BBN_stability.png", "validate_BBN_stability.pdf"):
+    plt.savefig(fname, dpi=300, bbox_inches="tight")
+print("\nPlot saved as 'validate_BBN_stability.png' and 'validate_BBN_stability.pdf'.")
 plt.show()
