@@ -3,24 +3,25 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17666785.svg)](https://doi.org/10.5281/zenodo.17666785)
 [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/mayankbisht2506-beep/Python-codes.git)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-```markdown
+
 **Repository for the paper:** *"Vacuum Elastodynamics: Geometric Unification and the Resolution of Hubble and S8 Tensions via Lattice Viscosity"*
 
 ## 📂 Overview
 
-This repository contains the complete **"Steel Man" Validation Suite** for the Vacuum Elastodynamics (VED) framework. It consists of **24 independent Python scripts** designed to rigorously stress-test the theoretical claims, mathematical derivations, and observational fits presented in the manuscript.
+This repository contains the complete **"Steel Man" Validation Suite** for the Vacuum Elastodynamics (VED) framework. It consists of **25 independent Python scripts** designed to rigorously stress-test the theoretical derivations, single-metric cosmological trajectories, particle thresholds, and multi-probe observational fits presented in the manuscript.
 
 ### Resources
 
 - 📄 **Scientific Paper (Zenodo):** [https://doi.org/10.5281/zenodo.17666785](https://doi.org/10.5281/zenodo.17666785)
 - 💻 **Source Code:** Hosted in this GitHub repository.
 
-These scripts demonstrate that the model simultaneously resolves:
-- **Hubble Tension** ($H_0 \approx 72.84$)
-- **$S_8$ Tension** ($S_8 \approx 0.777$)
-- **Lithium Problem** (2.88x Depletion)
+With **zero late-time dataset-fitted parameters ($k = 0$)**, these scripts verify that the continuous Direct-Sum Single-Metric trajectory simultaneously addresses:
+- **Hubble Tension:** $H_{\text{fast}} \approx 75.61 \to H_0 \approx 73.61\ \text{km s}^{-1}\ \text{Mpc}^{-1}$ ($0.55\sigma$ vs. SH0ES, $\Delta\chi^2_{\text{cal}} = -27.33$; CMB-blind Joint MCMC $H_0^{\text{local}} = 72.20^{+0.91}_{-0.87}$)
+- **$S_8$ Weak-Lensing Tension:** $S_{8,\text{WL}} \approx 0.773$ (`[0.766, 0.777]` via pure quadratic drag $1 + \eta_{\text{macro}}^2$ and $\Omega_{m,0}^{\text{phys}} = 0.2703$, $\sigma_8 \approx 0.815$)
+- **Cosmological Lithium-7 Problem:** $3.06\times$ Pop II stellar diffusive depletion at $G_{\text{local}} \equiv G_0$ to $(^7\text{Li/H})_{\text{TO}} = 1.60 \times 10^{-10}$ ($0.07\sigma$ vs. Spite plateau; NGC 6397 dredge-up peak $A(\text{Li}) \approx 2.39\ \text{dex}$)
+- **Asymmetric Dirac Dark Matter (Xenon vs. Argon Binary Gate):** $M_{\text{DM}} = 8M_H^{\text{phys}} = 1002.4\ \text{GeV}$ bi-sublattice vacancy doublet with endothermic BPS splitting $\delta_{\text{BPS}} \approx 360.1\ \text{keV}$, yielding $1.27\text{--}2.13$ events ($1\sigma$ ROI around `LZ230616` at $248 \pm 23\ \text{keV}$, $2.84\ \text{t}\cdot\text{yr}$) in Liquid Xenon while enforcing an **exact `0.000000`-event null** in Liquid Argon (`DarkSide-20k`, $200\ \text{t}\cdot\text{yr}$)
 
-...while preserving $\Lambda$CDM successes in BBN, CMB, and Solar System gravity.
+...while preserving BBN ($G_{\text{BBN}} \equiv G_0$), the CMB acoustic peak angle ($\Delta\theta_*/\theta_{\text{Planck}} = 0.000\%$), and Solar System post-Newtonian gravity ($\vert{}\gamma_{\text{PPN}} - 1\vert{} \le 5.1 \times 10^{-33}$).
 
 ---
 
@@ -37,95 +38,109 @@ pip install numpy scipy pandas matplotlib requests emcee corner uproot awkward c
 ## 🧪 Validation Catalog
 
 ### 1. Core Resolution (H₀ & S₈ Tensions)
-*Verifying the mechanical resolution of the expansion and growth tensions.*
+*Verifying the parameter-free Direct-Sum resolution of the expansion and weak-lensing growth tensions.*
 
 | Script Name | Objective | Key Result (Paper) |
 | :--- | :--- | :--- |
-| `Gravity_Boost.py` | Verify H₀ shift via Early Gravity Boost | $H_{fast} \approx 74.65$ |
-| `S8_KiDS_DES.py` | Verify S₈ suppression via Viscosity | $S_8 \approx 0.777$ |
-| `generate_Figure3a_tension.py` | Hubble tension significance check | $\Delta\chi^2_{cal} \approx -27.47$ |
-| `validate_vacuum_tension_resolution.py` | Pantheon+ Stress Test (Raw $\chi^2$) | $\Delta\chi^2 \approx -2551.77$ |
+| `Gravity_Boost.py` | Direct-Sum $H_0$ shift via Epoch I gravitational permittivity | $H_{\text{fast}} \approx 75.61 \to H_0 \approx 73.61\ \text{km/s/Mpc}$ |
+| `S8_KiDS_DES.py` | Weak-lensing $S_8$ reconciliation via pure quadratic drag ($1 + \eta_{\text{macro}}^2$) | $S_{8,\text{WL}} \approx 0.773$ ($\sigma_8 \approx 0.815$, $\Omega_{m,0}^{\text{phys}} = 0.2703$) |
+| `generate_Figure3a_tension.py` | Pantheon+ Test II: Zero-parameter 42-host Cepheid calibration audit | $\Delta\chi^2_{\text{cal}} = -27.33$ ($5.25\sigma \to 0.55\sigma$; full $\Delta\chi^2 = -2562.75$) |
+| `validate_vacuum_tension_resolution.py` | Pantheon+ Test I: Raw $N = 1701$ Cholesky covariance stress test | $\Delta\chi^2_{\text{stress}} = -2565.05$ (optimum $H_0 = 73.42\ \text{km/s/Mpc}$) |
 
-### 2. Microphysics & Fundamental Constants
-*Verifying the geometric derivation of constants and particle stability.*
+### 2. Microphysics, Dark Sector & Fundamental Constants
+*Verifying Frenkel spinodal saturation, Asymmetric Dirac Dark Matter kinematics, BBN light elements, and Lorentz-invariant collider thresholds.*
 
 | Script Name | Objective | Key Result (Paper) |
 | :--- | :--- | :--- |
-| `generate_Figure1_lattice_simulation.py` | Lepton Saturation Sum Rule | $98.58\%$ Efficiency |
-| `validate_lithium_solution.py` | Lithium-7 Depletion | $2.88\times$ Depletion |
-| `validate_deuterium_robust.py` | Deuterium/Helium Invariance | Invariant |
-| `validate_BBN_stability.py` | Helium-4 Freeze-out Check | $Y_p \Invariant |
-| `generate_Figure5_validate_vacuum_fracture.py` | Vacuum Fracture (Electron/Proton) | $0.9$ TeV |
+| `generate_Figure1_lattice_simulation.py` | Stress-controlled Frenkel lepton sum rule & 4th-gen spinodal fold | $98.54\%$ saturation ($\Sigma\tilde{\tau}_{\max} = 0.15683$; $100\%$ 4th-gen fracture) |
+| `audit_dm_xenon_vs_argon.py` | Asymmetric Dirac vacancy ($M_{\text{DM}} = 1002.4\ \text{GeV}$, $\delta = 360\ \text{keV}$): LUX-ZEPLIN vs. Liquid Argon | Xe: $1.27\text{--}2.13$ events ($1\sigma$ ROI at $248 \pm 23\ \text{keV}$, $97\%$ June mod.); $^{40}\text{Ar}$: $0.000000$ events ($200\ \text{t}\cdot\text{yr}$); Solar $\langle\sigma v\rangle \equiv 0$ |
+| `validate_lithium_solution.py` | Born–Infeld $G_{\text{BBN}} = G_0$ + Pop II atomic diffusion & NGC 6397 dredge-up | $3.06\times$ depletion to $1.60 \times 10^{-10}$ ($0.07\sigma$); SGB $A(\text{Li}) = 2.39\ \text{dex}$ |
+| `validate_deuterium_robust.py` | Post-bottleneck LUNA/PArthENoPE Gamow Deuterium burn kinetics | $10^5\ \text{D/H} = 2.442$ ($-1.70\sigma$ w/ nuclear sys., $\omega_b^{\text{VED}} = 0.02287$) |
+| `validate_BBN_stability.py` | Weinberg–Coulomb $n \leftrightarrow p$ Boltzmann freeze-out & Born–Infeld NEC check | $Y_p = 0.2451$ ($0.05\sigma$ vs. $0.245 \pm 0.003$; $G_{\text{BBN}}/G_0 = 1.0000000000$) |
+| `generate_Figure5_validate_vacuum_fracture.py` | CMS Open Data ($N = 2304$) sub-TeV elastic control below $\Psi_1\bar{\Psi}_1$ threshold | Smooth $\gamma^*/Z^0$ continuum across $\sqrt{\hat{s}} < 1.0\ \text{TeV}$ (threshold $\sqrt{\hat{s}} \ge 2.005\ \text{TeV}$) |
 
 ### 3. Consistency Checks (Safety Mechanisms)
-*Ensuring the new physics does not break existing precision observations.*
+*Ensuring the single-metric rheology satisfies CMB, Solar System, sub-millimeter torsion, and cosmographic bounds.*
 
 | Script Name | Objective | Key Result (Paper) |
 | :--- | :--- | :--- |
-| `verify_CMB_geometric_scaling.py` | CMB Spectrum Restoration (CAMB) | Peaks Aligned |
-| `hyperuniform_screening_check.py` | Cassini (Solar System) Screening | Range $< 100$m |
-| `validate_CMB_invariance.py` | Acoustic Scale Stability ($\theta_*$) | Error $< 0.01\%$ |
-| `validate_jerk_stability.py` | Kinematic Singularity Check | $j_{max} \approx 1.44$ |
-| `Universe_age.py` | Cosmic Age Calculation | $12.532$ Gyr |
-| `validate_ISW_stability.py` | Integrated Sachs-Wolfe (Supervoids) | Convolved Signal $\times 1.29$ (Local $\times 1.20$) |
-| `generate_Figure3b_validate_shape.py` | Expansion History Shape Test | $\Delta\chi^2 \approx +5.14$ |
-| `hubble_transition_model.py` | Phase Transition Smoothness | Smooth |
+| `verify_CMB_geometric_scaling.py` | Constant-mass ($m_e = \text{const}$) Kaiser Silk damping & spectral tilt | $\ell_D^{\text{VED}}/\ell_D^{\text{Pl}} = 0.9522$ ($0.9602$ Kaiser) $\implies n_s \approx 0.989$, $A_L \approx 1.05$ |
+| `hyperuniform_screening_check.py` | Eshelby–Gauss turnaround vacuole closure & Cassini / Eöt-Wash compliance | $\vert{}\gamma_{\text{PPN}} - 1\vert{} \le 5.1 \times 10^{-33} \ll 2.3 \times 10^{-5}$; $\alpha_{\text{Yuk}}(< 38.6\ \mu\text{m}) \equiv 0$ |
+| `validate_CMB_invariance.py` | Simultaneous massive-$\nu$ Direct-Sum CMB acoustic angle quadrature | $\Delta\theta_*/\theta_* = 0.000\%$ ($r_s = 129.92\ \text{Mpc}$, $r_d = 132.30\ \text{Mpc}$, $\chi_* = 12,479.4\ \text{Mpc}$) |
+| `validate_jerk_stability.py` | $C^\infty$-smooth third-derivative cosmographic jerk stability | Bounded $j(z) \in [-0.38, 2.01]$ across $0 \le z \le 2$; $j_0 \approx 1.115$ |
+| `Universe_age.py` | Direct-Sum cosmic expansion age vs. $G_{\text{local}} \equiv G_0$ halo stellar clocks | $t_0^{\text{VED}} = 12.49\ \text{Gyr}$ (globular clusters evolve at $G_{\text{local}} \equiv G_0$) |
+| `validate_ISW_stability.py` | Multi-scale Weyl potential decay: Low-$z$ linear galaxies vs. supervoids | Low-$z$ galaxy $A_{\text{ISW}} = 1.31\times$ ($1.02\sigma$); Supervoid stack $A_{\text{ISW}}^{\text{void}} = 1.86\text{--}2.68\times$ |
+| `generate_Figure3b_validate_shape.py` | Pantheon+ Test III: $M_B$-marginalized non-calibrator Hubble flow ($N = 1580$) | $\Delta\chi^2_{\text{Planck}} = +1.34$ ($\vert{}\Delta\mu\vert{} \le 0.027\ \text{mag}$); $\Delta\chi^2_{\text{opt}} = +2.25$ ($\Delta\text{AIC} = +0.25$) |
+| `hubble_transition_model.py` | Continuous Direct-Sum percolation braking across $z_{\text{trans}} = 0.641 \pm 0.082$ | Smooth $C^\infty$ transition ($E_{\text{VED}}^2(0) \equiv 1.000000$, $\Omega_m^{\text{eff}} = 0.3226$) |
 
-### 4. Observational Probes (BAO, Growth, Galaxies)
-*Cross-validating against independent datasets.*
+### 4. Observational Probes (BAO, Growth, High-z Halos, Chronometers)
+*Cross-validating against independent spectroscopic, growth, high-redshift, and passive-galaxy datasets.*
 
 | Script Name | Objective | Key Result (Paper) |
 | :--- | :--- | :--- |
-| `validate_Pk_screening.py` | Matter Power Spectrum Shape | $0.00\%$ Deviation |
-| `validate_BAO_ladder.py` | BAO Distance Ladder (8-Point) | $∆χ2≈ 1.63$ |
-| `validate_growth_numerical.py` | Linear Growth Rate ($f\sigma_8$) | $∆χ2 ≈ −1.76$ |
-| `validate_JWST_growth.py` | JWST "Impossible Galaxies" | Luminosity Boost |
-| `cosmic_chronometers_test.py` | Cosmic Chronometers ($H(z)$) | $\chi^2_\nu \approx 0.94$ |
+| `validate_Pk_screening.py` | Constant-mass equality angular multipole ($\ell_{\text{eq}}$) & 3D $P(k)$ turnover | $1 + z_{\text{eq}} \approx 3500$; $\ell_{\text{eq}}$ preserved ($+1.58\%$); $(k_{\text{eq}}/h) = 1.033\times$ Planck |
+| `validate_BAO_ladder.py` | Cross-epoch BAO ($r_d = 132.30\ \text{Mpc}$): 16-pt Gold+DR1 & 13-bin DESI DR2 | Gold+DR1 $\Delta\chi^2 = +27.69$; DESI DR2 $\Delta\chi^2 = +60.59$ (QSO $\chi^2 = 0.00$, Ly$\alpha$ $\chi^2 = 0.66$) |
+| `validate_growth_numerical.py` | Environmental linear vs. collapsing-halo infall growth ($f\sigma_8$, $N = 9$ + 6dFGS) | 9-pt RSD $\Delta\chi^2 = -0.75$; $f_{\text{lin}}(0) = 0.490$, $f_{\text{infall}}(0) = 0.505$, $f\sigma_8(0.067) = 0.419$ |
+| `validate_JWST_growth.py` | JWST $z \ge 10$ halo assembly via pre-jamming spectral tilt ($\Delta n_s = +0.024$) | $+5.3\%$ $\sigma(10^{11}\ M_\odot)$ boost $\implies 2.33\text{--}2.87\times$ Sheth–Tormen halo abundance ($G_{\text{local}} \equiv G_0$) |
+| `cosmic_chronometers_test.py` | Out-of-sample Cosmic Chronometers consistency ($N = 31$, $k = 0$, $G_{\text{local}} \equiv G_0$) | $\chi^2 = 27.67$ ($\chi^2_\nu = 0.89 < 1.0$, $p = 0.64$, $\Delta\chi^2 = +12.78$) |
 
 ### 5. Global Statistical Verdict
-*The final Bayesian evidence summary.*
+*Non-overlapping multi-probe frequentist budget and CMB-blind Bayesian parameter recovery.*
 
 | Script Name | Objective | Result |
 | :--- | :--- | :--- |
-| `validate_global_stats.py` | Global Likelihood Sum (Net) | $\Delta\chi^2 \approx -8.29$ |
-| `generate_Figure4_MCMC_validation.py` | Blind MCMC Parameter Recovery | $H_0 = 72.84 \pm 0.24$ |
+| `validate_global_stats.py` | Live non-overlapping multi-probe $\Delta\chi^2$ budget ($k = 0$, Table 8) | $\Delta\chi^2_{\text{net}} = +13.73$ ($N = 1678$ Gold+DR1 near-parity) [`+46.63` on $N = 1675$ DESI DR2] |
+| `generate_Figure4_MCMC_validation.py` | CMB-blind Joint MCMC (`emcee`, $N = 1657$ SN + $31$ CC, $M_B$ marginalized) | $H_0^{\text{local}} = 72.20^{+0.91}_{-0.87}\ \text{km/s/Mpc}$ ($1.58\sigma$ vs. $73.61$); $\Omega_m^{\text{eff}} = 0.316^{+0.015}_{-0.014}$ ($0.46\sigma$) |
 
 ---
 
 ## 📊 Key Findings
 
-Running `src/validate_global_stats.py` reproduces the main conclusion:
+Running `src/validate_global_stats.py` and `src/audit_dm_xenon_vs_argon.py` reproduces the manuscript's core empirical conclusions:
 
-> **The Unified Vacuum Model is globally preferred by >5σ over ΛCDM.**
+> **With $k = 0$ late-time fitted parameters, the Direct-Sum Single-Metric VED trajectory resolves both the $5.25\sigma$ SH0ES Cepheid calibration crisis ($\Delta\chi^2_{\text{cal}} = -27.33$, $0.55\sigma$) and the weak-lensing $S_8$ tension ($S_{8,\text{WL}} \approx 0.773$, $\Delta\chi^2_{\text{RSD}} = -0.75$) while preserving $\Delta\theta_*/\theta_{\text{Planck}} = 0.000\%$, achieving near-parity ($\Delta\chi^2_{\text{net}} = +13.73$ across $N_{\text{tot}} = 1678$) under correlated Gold+DR1 BAO and isolating low-$z$ DESI DR2 BAO alongside Xenon-vs.-Argon direct detection as sharp falsification tests.**
 
 ### Summary Scorecard
-*   **Supernovae:** $H_0 \approx 72.84$ km/s/Mpc (Matches SH0ES)
-*   **Structure Growth:** $S_8 \approx 0.777$ (Matches Weak Lensing)
-*   **BBN:** Lithium-7 Solved, D/He Preserved
-*   **CMB:** Acoustic Scale Locked ($\theta_*$ invariant)
-*   **Solar System:** Fifth Force Screened (Hyperuniformity)
-*   **Vacuum Fracture:** 0.9 TeV Break Detected (DAMPE/CMS)
+- **Supernovae & Distance Ladder:** $H_0 \approx 73.61\ \text{km/s/Mpc}$ ($0.55\sigma$ vs. SH0ES; Hubble-flow shape preserved to $\vert{}\Delta\mu\vert{} \le 0.027\ \text{mag}$, $\Delta\chi^2 = +1.34$)
+- **Structure Growth & Weak Lensing:** $S_{8,\text{WL}} \approx 0.773$ (Matches DES Y3 / KiDS-1000; 9-point RSD $\Delta\chi^2 = -0.75$)
+- **Dark Matter Direct Detection:** $M_{\text{DM}} = 1002.4\ \text{GeV}$ Dirac vacancy ($\delta = 360\ \text{keV}$) predicts $1.27\text{--}2.13$ events in LUX-ZEPLIN's $248 \pm 23\ \text{keV}$ $1\sigma$ ROI ($97.0\%$ June modulation) and **exact `0.000` events** in Liquid Argon (`DarkSide-20k`, $200\ \text{t}\cdot\text{yr}$), with $\langle\sigma v\rangle \equiv 0$ in the Sun (`IceCube` safe)
+- **BBN Light Elements:** Born–Infeld saturation ($G_{\text{BBN}} \equiv G_0$) yields $Y_p = 0.2451$ ($0.05\sigma$), $10^5\ \text{D/H} = 2.442$ ($-1.70\sigma$), and Spite-plateau $^7\text{Li/H} = 1.60 \times 10^{-10}$ ($0.07\sigma$, $3.06\times$ Pop II diffusive depletion)
+- **CMB & High-$z$ Halos:** Acoustic scale locked ($\Delta\theta_*/\theta_* = 0.000\%$); Silk-compensated $n_s \approx 0.989$ boosts $z \ge 10$ rare-peak $10^{11}\ M_\odot$ halo abundances by $2.33\text{--}2.87\times$
+- **Solar System & Sub-mm Gravity:** Constant-$G_0$ coframe + Eshelby–Gauss vacuole closure yields $\vert{}\gamma_{\text{PPN}} - 1\vert{} \le 5.1 \times 10^{-33}$ (Cassini) and $\alpha_{\text{Yuk}}(r < 38.6\ \mu\text{m}) \equiv 0$ (Eöt-Wash)
+- **Collider & Cosmic-Ray Lorentz Invariance:** 4D Hurwitz-$D_4$ covariance enforces zero single-particle vacuum drag ($dE/dx_{\text{vac}} \equiv 0$, consistent with April 2026 DAMPE rigidity scaling), with CMS sub-TeV elastic control verified below the two-body $\sqrt{\hat{s}} \ge 2.005\ \text{TeV}$ $\Psi_1\bar{\Psi}_1$ threshold
 
 ---
 
 ## 📁 Repository Structure
 
-```
+```text
 /src/       # Validation scripts (25 files)
-/data/      # Cached datasets (Pantheon+, Chronometers)
+/data/      # Cached datasets (Pantheon+, Covariance, CMS Open Data, Chronometers)
 ```
 
 ---
 
 ## 📝 Usage
 
-To run the **"Acid Test"** (Blind MCMC) to verify the expansion history:
+To run the **CMB-Blind Joint MCMC** (Pantheon+SH0ES + 31 Cosmic Chronometers):
 
 ```bash
 python src/generate_Figure4_MCMC_validation.py
 ```
 
-To verify the **Lithium-7 Solution**:
+To run the **Xenon vs. Liquid Argon Direct-Detection Audit** (`LZ230616` vs. `DarkSide-20k`):
+
+```bash
+python src/audit_dm_xenon_vs_argon.py
+```
+
+To verify the **Live Global Multi-Probe Statistical Budget (Table 8)**:
+
+```bash
+python src/validate_global_stats.py
+```
+
+To verify the **Lithium-7 Spite-Plateau & NGC 6397 Dredge-Up Solution**:
 
 ```bash
 python src/validate_lithium_solution.py
@@ -145,5 +160,4 @@ If you use this repository, please cite:
   year={2026},
   doi={10.5281/zenodo.17666785}
 }
-```
 ```
