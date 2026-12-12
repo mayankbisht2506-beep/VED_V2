@@ -1,25 +1,25 @@
 # Vacuum Elastodynamics: Verification & Validation Suite
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17666785.svg)](https://doi.org/10.5281/zenodo.17666785)
-[![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/mayankbisht2506-beep/Python-codes.git)
+[![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/mayankbisht2506-beep/VED_V2.git)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 **Repository for the paper:** *"Vacuum Elastodynamics: Geometric Unification and the Resolution of Hubble and S8 Tensions via Lattice Viscosity"*
 
 ## 📂 Overview
 
-This repository contains the complete **"Steel Man" Validation Suite** for the Vacuum Elastodynamics (VED) framework. It consists of **25 independent Python scripts** designed to rigorously stress-test the theoretical derivations, single-metric cosmological trajectories, particle thresholds, and multi-probe observational fits presented in the manuscript.
+This repository contains the complete **"Steel Man" Validation Suite** for the Vacuum Elastodynamics (VED) framework. It consists of **25 independent Python scripts** (orchestrated via `run_all_audits.py`) designed to rigorously stress-test the theoretical derivations, single-metric cosmological trajectories, particle thresholds, and multi-probe observational fits presented in the manuscript.
 
 ### Resources
 
 - 📄 **Scientific Paper (Zenodo):** [https://doi.org/10.5281/zenodo.17666785](https://doi.org/10.5281/zenodo.17666785)
-- 💻 **Source Code:** Hosted in this GitHub repository.
+- 💻 **Source Code:** [https://github.com/mayankbisht2506-beep/VED_V2](https://github.com/mayankbisht2506-beep/VED_V2)
 
 With **zero late-time dataset-fitted parameters ($k = 0$)**, these scripts verify that the continuous Direct-Sum Single-Metric trajectory simultaneously addresses:
 - **Hubble Tension:** $H_{\text{fast}} \approx 75.61 \to H_0 \approx 73.61\ \text{km s}^{-1}\ \text{Mpc}^{-1}$ ($0.55\sigma$ vs. SH0ES, $\Delta\chi^2_{\text{cal}} = -27.33$; CMB-blind Joint MCMC $H_0^{\text{local}} = 72.20^{+0.91}_{-0.87}$)
-- **$S_8$ Weak-Lensing Tension:** $S_{8,\text{WL}} \approx 0.773$ (`[0.766, 0.777]` via pure quadratic drag $1 + \eta_{\text{macro}}^2$ and $\Omega_{m,0}^{\text{phys}} = 0.2703$, $\sigma_8 \approx 0.815$)
+- **$S_8$ Weak-Lensing Tension:** $S_{8,\text{WL}} \approx 0.773$ (`[0.766, 0.776]` via pure quadratic drag $1 + \eta_{\text{macro}}^2$ and $\Omega_{m,0}^{\text{phys}} = 0.2703$, $\sigma_8 \approx 0.815$)
 - **Cosmological Lithium-7 Problem:** $3.06\times$ Pop II stellar diffusive depletion at $G_{\text{local}} \equiv G_0$ to $(^7\text{Li/H})_{\text{TO}} = 1.60 \times 10^{-10}$ ($0.07\sigma$ vs. Spite plateau; NGC 6397 dredge-up peak $A(\text{Li}) \approx 2.39\ \text{dex}$)
-- **Asymmetric Dirac Dark Matter (Xenon vs. Argon Binary Gate):** $M_{\text{DM}} = 8M_H^{\text{phys}} = 1002.4\ \text{GeV}$ bi-sublattice vacancy doublet with endothermic BPS splitting $\delta_{\text{BPS}} \approx 360.1\ \text{keV}$, yielding $1.27\text{--}2.13$ events ($1\sigma$ ROI around `LZ230616` at $248 \pm 23\ \text{keV}$, $2.84\ \text{t}\cdot\text{yr}$) in Liquid Xenon while enforcing an **exact `0.000000`-event null** in Liquid Argon (`DarkSide-20k`, $200\ \text{t}\cdot\text{yr}$)
+- **Asymmetric Dirac Dark Matter (Xenon vs. Argon Binary Gate):** $M_{\text{DM}} = 8M_H^{\text{phys}} = 1002.4\ \text{GeV}$ worldline-framed BCC Dirac vacancy doublet ($Q_{\text{vac}} = +1$, $P_M = -1$) with endothermic BPS splitting $\delta = \bar{M}_P e^{-16\pi} \approx 360.2\ \text{keV}$ and vector-like $Z^0$ reference cross section $\sigma_n^0 = G_F^2\mu_n^2/(2\pi) \approx 7.43 \times 10^{-39}\ \text{cm}^2$, predicting $1.3\text{--}3.2$ events across LUX-ZEPLIN's $E_R \le 270\ \text{keV}$ ROI ($2.84\ \text{t}\cdot\text{yr}$, Gaia DR3 $v_{\text{esc}}$) plus a testable $\sim 3\times$ third-Helm-lobe sideband across $[270, 450]\ \text{keV}$, while enforcing an **exact `0.000000`-event null** in Liquid Argon (`DarkSide-20k`, $200\ \text{t}\cdot\text{yr}$)
 
 ...while preserving BBN ($G_{\text{BBN}} \equiv G_0$), the CMB acoustic peak angle ($\Delta\theta_*/\theta_{\text{Planck}} = 0.000\%$), and Solar System post-Newtonian gravity ($\vert{}\gamma_{\text{PPN}} - 1\vert{} \le 5.1 \times 10^{-33}$).
 
@@ -53,7 +53,7 @@ pip install numpy scipy pandas matplotlib requests emcee corner uproot awkward c
 | Script Name | Objective | Key Result (Paper) |
 | :--- | :--- | :--- |
 | `generate_Figure1_lattice_simulation.py` | Stress-controlled Frenkel lepton sum rule & 4th-gen spinodal fold | $98.54\%$ saturation ($\Sigma\tilde{\tau}_{\max} = 0.15683$; $100\%$ 4th-gen fracture) |
-| `audit_dm_xenon_vs_argon.py` | Asymmetric Dirac vacancy ($M_{\text{DM}} = 1002.4\ \text{GeV}$, $\delta = 360\ \text{keV}$): LUX-ZEPLIN vs. Liquid Argon | Xe: $1.27\text{--}2.13$ events ($1\sigma$ ROI at $248 \pm 23\ \text{keV}$, $97\%$ June mod.); $^{40}\text{Ar}$: $0.000000$ events ($200\ \text{t}\cdot\text{yr}$); Solar $\langle\sigma v\rangle \equiv 0$ |
+| `audit_dm_xenon_vs_argon.py` | Asymmetric Dirac vacancy ($M_{\text{DM}} = 1002.4\ \text{GeV}$, $\delta = 360.2\ \text{keV}$, $\sigma_n^0 = 7.43 \times 10^{-39}\ \text{cm}^2$): LUX-ZEPLIN ROI, $[270, 450]\ \text{keV}$ sideband & Argon null | Xe ROI: $1.3\text{--}3.2$ events ($2.84\ \text{t}\cdot\text{yr}$, $3.22\times$ raw sideband); $^{40}\text{Ar}$: $0.000000$ events ($200\ \text{t}\cdot\text{yr}$); 2HDM+$a$ & $\mathbb{Z}_4^{\text{vac}}$ Solar $\langle\sigma v\rangle \equiv 0$ |
 | `validate_lithium_solution.py` | Born–Infeld $G_{\text{BBN}} = G_0$ + Pop II atomic diffusion & NGC 6397 dredge-up | $3.06\times$ depletion to $1.60 \times 10^{-10}$ ($0.07\sigma$); SGB $A(\text{Li}) = 2.39\ \text{dex}$ |
 | `validate_deuterium_robust.py` | Post-bottleneck LUNA/PArthENoPE Gamow Deuterium burn kinetics | $10^5\ \text{D/H} = 2.442$ ($-1.70\sigma$ w/ nuclear sys., $\omega_b^{\text{VED}} = 0.02287$) |
 | `validate_BBN_stability.py` | Weinberg–Coulomb $n \leftrightarrow p$ Boltzmann freeze-out & Born–Infeld NEC check | $Y_p = 0.2451$ ($0.05\sigma$ vs. $0.245 \pm 0.003$; $G_{\text{BBN}}/G_0 = 1.0000000000$) |
@@ -98,12 +98,12 @@ pip install numpy scipy pandas matplotlib requests emcee corner uproot awkward c
 
 Running `src/validate_global_stats.py` and `src/audit_dm_xenon_vs_argon.py` reproduces the manuscript's core empirical conclusions:
 
-> **With $k = 0$ late-time fitted parameters, the Direct-Sum Single-Metric VED trajectory resolves both the $5.25\sigma$ SH0ES Cepheid calibration crisis ($\Delta\chi^2_{\text{cal}} = -27.33$, $0.55\sigma$) and the weak-lensing $S_8$ tension ($S_{8,\text{WL}} \approx 0.773$, $\Delta\chi^2_{\text{RSD}} = -0.75$) while preserving $\Delta\theta_*/\theta_{\text{Planck}} = 0.000\%$, achieving near-parity ($\Delta\chi^2_{\text{net}} = +13.73$ across $N_{\text{tot}} = 1678$) under correlated Gold+DR1 BAO and isolating low-$z$ DESI DR2 BAO alongside Xenon-vs.-Argon direct detection as sharp falsification tests.**
+> **With $k = 0$ late-time fitted parameters, the Direct-Sum Single-Metric VED trajectory resolves both the $5.25\sigma$ SH0ES Cepheid calibration crisis ($\Delta\chi^2_{\text{cal}} = -27.33$, $0.55\sigma$) and the weak-lensing $S_8$ tension ($S_{8,\text{WL}} \approx 0.773$, $\Delta\chi^2_{\text{RSD}} = -0.75$) while preserving $\Delta\theta_*/\theta_{\text{Planck}} = 0.000\%$, achieving near-parity ($\Delta\chi^2_{\text{net}} = +13.73$ across $N_{\text{tot}} = 1678$) under correlated Gold+DR1 BAO and isolating low-$z$ DESI DR2 BAO alongside Xenon-vs.-Argon direct detection and the $[270, 450]\ \text{keV}$ Xenon sideband as sharp falsification tests.**
 
 ### Summary Scorecard
 - **Supernovae & Distance Ladder:** $H_0 \approx 73.61\ \text{km/s/Mpc}$ ($0.55\sigma$ vs. SH0ES; Hubble-flow shape preserved to $\vert{}\Delta\mu\vert{} \le 0.027\ \text{mag}$, $\Delta\chi^2 = +1.34$)
 - **Structure Growth & Weak Lensing:** $S_{8,\text{WL}} \approx 0.773$ (Matches DES Y3 / KiDS-1000; 9-point RSD $\Delta\chi^2 = -0.75$)
-- **Dark Matter Direct Detection:** $M_{\text{DM}} = 1002.4\ \text{GeV}$ Dirac vacancy ($\delta = 360\ \text{keV}$) predicts $1.27\text{--}2.13$ events in LUX-ZEPLIN's $248 \pm 23\ \text{keV}$ $1\sigma$ ROI ($97.0\%$ June modulation) and **exact `0.000` events** in Liquid Argon (`DarkSide-20k`, $200\ \text{t}\cdot\text{yr}$), with $\langle\sigma v\rangle \equiv 0$ in the Sun (`IceCube` safe)
+- **Dark Matter Direct Detection:** $M_{\text{DM}} = 1002.4\ \text{GeV}$ Dirac vacancy ($\delta = 360.2\ \text{keV}$, $\sigma_n^0 = 7.43 \times 10^{-39}\ \text{cm}^2$, elastic $g_V = g_A \equiv 0$) predicts $1.3\text{--}3.2$ events across LUX-ZEPLIN's $E_R \le 270\ \text{keV}$ ROI ($2.84\ \text{t}\cdot\text{yr}$), a testable $\sim 3\times$ third-Helm-lobe sideband across $[270, 450]\ \text{keV}$, outside-TPC radiative decay ($\tau_\gamma \approx 0.28\ \text{s}$, $v\tau_\gamma \approx 138\ \text{km}$), and **exact `0.000` events** in Liquid Argon (`DarkSide-20k`, $200\ \text{t}\cdot\text{yr}$), with 2HDM+$a$ anti-vacancy depletion ($n_{\bar{\Psi}_1}/n_{\Psi_1} \ll 10^{-11}$) and $\mathbb{Z}_4^{\text{vac}}$ / $P_M = -1$ enforcing $\langle\sigma v\rangle \equiv 0$ in the Sun (`IceCube` safe)
 - **BBN Light Elements:** Born–Infeld saturation ($G_{\text{BBN}} \equiv G_0$) yields $Y_p = 0.2451$ ($0.05\sigma$), $10^5\ \text{D/H} = 2.442$ ($-1.70\sigma$), and Spite-plateau $^7\text{Li/H} = 1.60 \times 10^{-10}$ ($0.07\sigma$, $3.06\times$ Pop II diffusive depletion)
 - **CMB & High-$z$ Halos:** Acoustic scale locked ($\Delta\theta_*/\theta_* = 0.000\%$); Silk-compensated $n_s \approx 0.989$ boosts $z \ge 10$ rare-peak $10^{11}\ M_\odot$ halo abundances by $2.33\text{--}2.87\times$
 - **Solar System & Sub-mm Gravity:** Constant-$G_0$ coframe + Eshelby–Gauss vacuole closure yields $\vert{}\gamma_{\text{PPN}} - 1\vert{} \le 5.1 \times 10^{-33}$ (Cassini) and $\alpha_{\text{Yuk}}(r < 38.6\ \mu\text{m}) \equiv 0$ (Eöt-Wash)
@@ -114,13 +114,20 @@ Running `src/validate_global_stats.py` and `src/audit_dm_xenon_vs_argon.py` repr
 ## 📁 Repository Structure
 
 ```text
-/src/       # Validation scripts (25 files)
-/data/      # Cached datasets (Pantheon+, Covariance, CMS Open Data, Chronometers)
+run_all_audits.py   # Master automated test-suite runner & report generator
+/src/               # Validation scripts (25 files)
+/data/              # Cached datasets (Pantheon+, Covariance, CMS Open Data, Chronometers)
 ```
 
 ---
 
 ## 📝 Usage
+
+To run the **automated 24-script fast verification sweep** (or `--strict` for all 25 including MCMC):
+
+```bash
+python run_all_audits.py --skip-mcmc
+```
 
 To run the **CMB-Blind Joint MCMC** (Pantheon+SH0ES + 31 Cosmic Chronometers):
 
@@ -128,7 +135,7 @@ To run the **CMB-Blind Joint MCMC** (Pantheon+SH0ES + 31 Cosmic Chronometers):
 python src/generate_Figure4_MCMC_validation.py
 ```
 
-To run the **Xenon vs. Liquid Argon Direct-Detection Audit** (`LZ230616` vs. `DarkSide-20k`):
+To run the **Xenon vs. Liquid Argon Direct-Detection & Sideband Audit** (`LZ230616` vs. `DarkSide-20k`):
 
 ```bash
 python src/audit_dm_xenon_vs_argon.py
