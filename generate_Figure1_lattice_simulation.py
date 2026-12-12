@@ -1,8 +1,11 @@
+# Uncomment the line below if running in Google Colab / Jupyter
+# !pip install -q numpy matplotlib
+
 import numpy as np
 import matplotlib.pyplot as plt
 
 # =============================================================================
-# VACUUM ELASTODYNAMICS: SECTION 5.1-5.2 VALIDATION SUITE (AUDITED)
+# VACUUM ELASTODYNAMICS: SECTION 5.1-5.2 VALIDATION SUITE (PAPER-SYNCED)
 # =============================================================================
 
 # Preserve exact RNG seed and draw sequence for Section 5.1.1 reproducibility
@@ -10,11 +13,11 @@ np.random.seed(42)
 
 # --- 1. FUNDAMENTAL TOPOLOGICAL & PHYSICAL INVARIANTS ---
 
-ALPHA_0_INV = 137.0                                  # Bare container stiffness (Sec. 4.1, Eq. 40)
-TAU_CRIT = 1.0 / (2.0 * np.pi)                       # Frenkel spinodal stress limit ~ 0.159155
-SAFETY_MARGIN = 1.0 - (2.0 / ALPHA_0_INV)            # Radiative safety margin = 135/137 ~ 0.985401
-SIGMA_TAU_MAX = SAFETY_MARGIN * TAU_CRIT             # Zeta_sat ~ 0.156832 (Eq. 61)
-TAU_BARE = 1.0 / 480.0                               # Bare bi-lattice load (K=240, 1/2 split, Eq. 43)
+ALPHA_0_INV = 137.0                                  # Bare container stiffness (Sec. 4.1, Eq. 41)
+TAU_CRIT = 1.0 / (2.0 * np.pi)                       # Frenkel spinodal stress limit ~ 0.159155 (Eq. 4)
+SAFETY_MARGIN = 1.0 - (2.0 / ALPHA_0_INV)            # Radiative safety margin = 135/137 ~ 0.985401 (Eq. 61)
+SIGMA_TAU_MAX = SAFETY_MARGIN * TAU_CRIT             # Zeta_sat ~ 0.156832 (Eq. 62)
+TAU_BARE = 1.0 / 480.0                               # Bare bi-lattice load (K=240, 1/2 split, Eq. 44)
 
 
 def barut_mass_ratio(n, alpha_inv=ALPHA_0_INV):
@@ -27,7 +30,7 @@ RATIO_TAU = barut_mass_ratio(2)   # 3494.5
 RATIO_4TH = barut_mass_ratio(3)   # 20140.0
 BARUT_SUM = 1.0 + np.sqrt(RATIO_MU) + np.sqrt(RATIO_TAU)  # 74.484404
 
-# Topological Saturation Ceiling load for ground-state electron (Sec. 5.1, Eq. 63)
+# Topological Saturation Ceiling load for ground-state electron (Sec. 5.1, Eq. 64)
 TAU_CEILING = SIGMA_TAU_MAX / BARUT_SUM  # ~ 0.00210556
 
 # BPS Saturation Mass Ceilings (Sec. 4.2 & Sec. 5.1.1)
@@ -136,7 +139,7 @@ def run_independent_uniqueness_check(n_trials=10_000_000):
 def run_lepton_stability_analysis():
     print("\n=== SIMULATION C: STRESS-CONTROLLED SPINODAL AUDIT (Table 1, Sec. 5.2 & Fig. 1) ===")
 
-    # 1. Non-circular Ab Initio Bare Floor Check (tau_bare = 1/480)
+    # 1. Non-circular Ab Initio Bare Floor Check (tau_bare = 1/480, Eq. 44)
     bare_e = TAU_BARE
     bare_mu = bare_e * np.sqrt(RATIO_MU)
     bare_tau = bare_e * np.sqrt(RATIO_TAU)
@@ -162,24 +165,29 @@ def run_lepton_stability_analysis():
     tau_4th = calculate_virial_load(M_4th_CEILING, tau_e, M_e_CEILING)
     ceiling_sum = tau_e + tau_mu + tau_tau
 
-    print(f"[1. Non-Circular Ab Initio Bare Floor (tau_bare = 1/480, Eq. 43)]")
+    print(f"[1. Non-Circular Ab Initio Bare Floor (tau_bare = 1/480, Eq. 44)]")
     print(f"    Bare Loads (e, mu, tau):   {bare_e:.6f}, {bare_mu:.6f}, {bare_tau:.6f}")
     print(f"    Bare 3-Gen Sum:            {bare_sum:.5f} ({bare_pct:.2f}% of tau_crit = 0.15915)")
     print(f"    Isolated Bare 4th-Gen:     tau_4 = {bare_4th:.5f} (2*pi*tau_4 = {2*np.pi*bare_4th:.3f} > 1)")
     print(f"    BPS Electron Ceiling:      {M_e_BPS_EXACT:.4f} MeV (Mu: {M_mu_CEILING:.1f}, Tau: {M_tau_CEILING:.1f}, 4th: {M_4th_CEILING/1e3:.2f} GeV)")
-    print("-" * 68)
+    print("-" * 78)
     print(f"[2. Physical CODATA Dressed Load, Hadronic Gap & Sec. 5.2 Ceilings]")
     print(f"    Dressed 3-Gen Sum:         {obs_sum:.5f} ({(obs_sum / TAU_CRIT) * 100:.2f}% of tau_crit)")
     print(f"    Hadronic Phase-Space Gap:  {hadronic_gap:.5f} (Matches 0.00194 in Sec. 5.1 & 5.1.2)")
-    print(f"    Sec. 5.2 Mass Ceilings:    Hookean = {m_hooke_max_gev:.2f} GeV | Core Anharmonic = {m_anharm_max_gev:.2f} GeV (Eq. 72)")
-    print("-" * 68)
-    print(f"[3. Table 1: Stress-Controlled Spinodal Tangent Stiffness S(tau)]")
+    print(f"    Sec. 5.2 Mass Ceilings:    Hookean = {m_hooke_max_gev:.2f} GeV | Core Anharmonic = {m_anharm_max_gev:.2f} GeV (Eq. 73)")
+    print("-" * 78)
+    print(f"[3. Table 1: Stress-Controlled Spinodal Equilibrium Strain & Tangent Stiffness]")
     for label, val in [("Electron (n=0)", tau_e), ("Muon (n=1)", tau_mu),
                        ("Tau (n=2)", tau_tau), ("3-Gen Ceiling Sum", ceiling_sum),
                        ("4th Gen (n=3)", tau_4th)]:
         ratio = val / TAU_CRIT
+        g_true = equilibrium_true_strain(val)
         stiff = tangent_stiffness(val)
-        status = f"Stable (S = {stiff:.2f})" if not np.isnan(stiff) else "Fold Catastrophe (No Equilibrium)"
+        status = (
+            f"gamma_true = {g_true:.4f} | Stable (S = {stiff:.2f})"
+            if not np.isnan(stiff)
+            else "gamma_true =   ---  | Fold Catastrophe (No Equilibrium)"
+        )
         print(f"    {label:<18} | tau = {val:.5f} | tau/tau_crit = {ratio:.3f} | {status}")
 
     # --- 5. Two-Panel Publication Plot Saved to Both Fig1.png & Archive Name ---
@@ -218,7 +226,6 @@ def run_lepton_stability_analysis():
     ax1.set_xlim(0.0, 0.50)
     ax1.set_ylim(0.0, 0.36)
     ax1.grid(True, alpha=0.3)
-    # Place 2-col legend in the empty band above tau_crit (0.159) and below tau_4th (0.299)
     ax1.legend(loc='upper right', bbox_to_anchor=(0.99, 0.81), ncol=2,
                fontsize=7.6, columnspacing=0.9, handletextpad=0.4, framealpha=0.94)
 
@@ -248,8 +255,9 @@ def run_lepton_stability_analysis():
     plt.tight_layout()
     for fname in ('Fig1.png', 'Figure1_Stress_Strain.png'):
         plt.savefig(fname, dpi=300, bbox_inches='tight')
-    print("-" * 68)
+    print("-" * 78)
     print("Saved publication plot to 'Fig1.png' (Section 5.1 LaTeX) and 'Figure1_Stress_Strain.png'.")
+    plt.show()
 
 
 if __name__ == "__main__":
