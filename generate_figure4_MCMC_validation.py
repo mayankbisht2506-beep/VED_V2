@@ -1,3 +1,6 @@
+# Uncomment the line below if running in Google Colab / Jupyter
+# !pip install -q emcee corner pandas requests matplotlib numpy scipy
+
 import os
 import subprocess
 import sys
@@ -21,8 +24,8 @@ from scipy.linalg import cho_factor, cho_solve
 RNG_SEED = 42
 np.random.seed(RNG_SEED)
 
-print("--- VACUUM ELASTODYNAMICS: FULL JOINT MCMC (Pantheon+SH0ES + 31 CC) ---")
-print("MODE: DIRECT-SUM SINGLE-METRIC ENGINE (Eq. 132-133, Analytic M_B Marginalization)")
+print("--- VACUUM ELASTODYNAMICS: FULL JOINT MCMC (Pantheon+SH0ES + 31 CC, Sec. 8.5) ---")
+print("MODE: DIRECT-SUM SINGLE-METRIC ENGINE (Eqs. 134-135, Analytic M_B Marginalization)")
 
 LOCK_CMB_HFAST = False
 
@@ -129,48 +132,46 @@ PROJ_0 = float(np.dot(w_ones, delta_0))
 del inv_cov_sn, P_marg
 
 # ==========================================
-# 3. DIRECT-SUM SINGLE-METRIC VED ENGINE (SECS. 7.2 & 8.3.1, EQ. 132-133)
+# 3. DIRECT-SUM SINGLE-METRIC VED ENGINE (SECS. 7.2 & 8.3.1, EQS. 134-135)
 # ==========================================
 C_LIGHT = 299792.458
-Z_TRANS = 0.641
-WIDTH = 0.082
-Z_C = 1.0e6
-OM_EPOCH_I = 0.311608
+Z_TRANS = 0.641                            # Percolation transition redshift (Eq. 14)
+WIDTH = 0.082                              # Derived transition width (Eq. 136)
+Z_C = 1.0e6                                # Born-Infeld UV crossover benchmark (Sec. 7.11.1)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eq. 90)
 OMEGA_R_PHYS = 4.1837e-5
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-SAFETY_MARGIN = 1.0 - 2.0 / 137.0
-ZETA_SAT = TAU_CRIT * SAFETY_MARGIN
-DELTA_OMEGA = ZETA_SAT / 3.0
-B_VISC_THEORY = np.sqrt(1.0 - DELTA_OMEGA)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 4)
+SAFETY_MARGIN = 1.0 - 2.0 / 137.0          # Radiative safety margin (Eq. 61)
+ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 62)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 105)
+B_VISC_THEORY = np.sqrt(1.0 - DELTA_OMEGA) # 0.9735106 (Eq. 107)
 
-Y_MAX = 0.418 / 2.0
-DELTA_GEO = 0.225
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO
+Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
+DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 98)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 100)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
 
-H_FAST_THEORY = 75.6129
-H_LOCAL_THEORY = round(H_FAST_THEORY * B_VISC_THEORY, 2)  # 73.61 km s^-1 Mpc^-1
-OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))
-OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226
+H_FAST_THEORY = 75.6129                    # CMB theta_*-locked ceiling (Eq. 102)
+H_LOCAL_THEORY = round(H_FAST_THEORY * B_VISC_THEORY, 2)       # 73.61 km s^-1 Mpc^-1 (Eq. 108)
+OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 104)
+OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 106)
 
 
 def safe_sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
 
 
+# Inline '*' placement is bit-for-bit identical to original array and immune to Markdown '* ' -> '- ' corruption
 Z_ASYMP = np.linspace(0.0, 2000.0, 100000)
 S_ASYMP = safe_sigmoid((Z_TRANS - Z_ASYMP) / WIDTH)
-F_DE_ASYMP = np.exp(
-    -CREEP_COEFF
-    * np.concatenate([
-        [0.0],
-        np.cumsum(
-            0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:]))
-            * np.diff(Z_ASYMP)
-        ),
-    ])
-)
+_CREEP_ASYMP = np.concatenate([
+    [0.0],
+    np.cumsum(
+        0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:])) * np.diff(Z_ASYMP)
+    ),
+])
+F_DE_ASYMP = np.exp(-CREEP_COEFF * _CREEP_ASYMP)
 F_DE_INF = float(F_DE_ASYMP[-1])
 S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
 G_POL_0 = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
@@ -319,7 +320,7 @@ print(f"\nRunning {nwalkers} Walkers for {nsteps:,} Steps (vectorized BLAS batch
 sampler = emcee.EnsembleSampler(nwalkers, ndim, log_probability_batch, vectorize=True)
 sampler.run_mcmc(init_state, nsteps, progress=True)
 
-print("\n--- CONVERGENCE DIAGNOSTICS ---")
+print("\n--- CONVERGENCE DIAGNOSTICS (Sec. 8.5: ~249x tau) ---")
 tau = sampler.get_autocorr_time(discard=burn_in, tol=0)
 print(f"Post-Burn-In Autocorrelation Time (tau): {tau}")
 n_tau = (nsteps - burn_in) / np.max(tau)
@@ -341,10 +342,17 @@ for i in range(ndim):
     sigma_eff = 0.5 * (err_plus + err_minus)
     tension = abs(p50 - theories[i]) / sigma_eff
     if i == 0:
+        t_pl_prior = (p50 - 67.36) / np.hypot(err_minus, 0.54)
+        t_pl_fixed = (p50 - 67.36) / err_minus
+        t_shoes = abs(p50 - 73.04) / np.hypot(err_plus, 1.04)
         print(
             f"{labels[i]}: {p50:.3f} +{err_plus:.3f} / -{err_minus:.3f} "
             f"[Sec. 8.5 rounded: {p50:.2f} +{err_plus:.2f} / -{err_minus:.2f} km/s/Mpc] "
             f"| VED Theory = {theories[i]} ({tension:.2f} sigma)"
+        )
+        print(
+            f"   -> External Comparison: +{t_pl_prior:.1f} sigma vs. Planck (67.36+/-0.54; "
+            f"+{t_pl_fixed:.1f} sigma fixed) | {t_shoes:.2f} sigma vs. SH0ES (73.04+/-1.04)"
         )
     else:
         print(
@@ -352,7 +360,7 @@ for i in range(ndim):
             f"| VED Theory = {theories[i]} ({tension:.2f} sigma)"
         )
 
-# --- Publication Corner Plot (Native Returned Figure + Unclipped Suptitle + Inline Display) ---
+# --- Publication Corner Plot (Saved to Exact Section 8.5 / Figure 4 Filename) ---
 fig = corner.corner(
     flat_samples,
     labels=labels,
@@ -380,5 +388,5 @@ for out_name in ("MCMC_Plot.png", "Joint_MCMC_Exact_Covariant.pdf"):
         bbox_extra_artists=(st,),
         pad_inches=0.15,
     )
-print("\nSaved unclipped corner plots to 'MCMC_Plot.png' and 'Joint_MCMC_Exact_Covariant.pdf'.")
+print("\nSaved unclipped corner plots to 'MCMC_Plot.png' (matches Sec. 8.5 / Fig. 4 LaTeX) and 'Joint_MCMC_Exact_Covariant.pdf'.")
 plt.show()
