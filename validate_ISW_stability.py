@@ -47,24 +47,19 @@ def safe_sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
 
 
-F_DE_INF = float(
-    np.exp(
-        -CREEP_COEFF
-        * quad(lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z), 0.0, np.inf, epsrel=1e-12)[0]
-    )
+# Inline '*' placement prevents Markdown editors from converting leading '* ' into '- '
+_CREEP_INT_INF, _ = quad(
+    lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z), 0.0, np.inf, epsrel=1e-12
 )
+F_DE_INF = float(np.exp(-CREEP_COEFF * _CREEP_INT_INF))
+
 z_sp = np.linspace(0.0, 25.0, 6000)
 s_sp = safe_sigmoid((Z_TRANS - z_sp) / WIDTH)
-FDE_SPLINE = CubicSpline(
-    z_sp,
-    np.exp(
-        -CREEP_COEFF
-        * np.concatenate([
-            [0.0],
-            np.cumsum(0.5 * (s_sp[:-1] / (1 + z_sp[:-1]) + s_sp[1:] / (1 + z_sp[1:])) * np.diff(z_sp)),
-        ])
-    ),
-)
+_CREEP_INT_GRID = np.concatenate([
+    [0.0],
+    np.cumsum(0.5 * (s_sp[:-1] / (1.0 + z_sp[:-1]) + s_sp[1:] / (1.0 + z_sp[1:])) * np.diff(z_sp)),
+])
+FDE_SPLINE = CubicSpline(z_sp, np.exp(-CREEP_COEFF * _CREEP_INT_GRID))
 
 OR_0_VED = OMEGA_R_PHYS / (H_LOC_100 ** 2)
 OR_0_PL = OMEGA_R_PHYS / ((H0_PLANCK / 100.0) ** 2)
@@ -209,7 +204,7 @@ ax1.plot(
     label=rf"VED Unshielded Void Core ($\theta_{{\mathrm{{grain}}}} > 0$, $A_{{\mathrm{{ISW}}}}^{{\mathrm{{void}}}} = {A_void_mid:.2f}\times$)",
 )
 ax1.plot(
-    z_asc, dphi_dz_ridge, " crimson" if False else "indianred", linestyle="-.", linewidth=1.9,
+    z_asc, dphi_dz_ridge, color="indianred", linestyle="-.", linewidth=1.9,
     label=rf"VED Ridge-Averaged Stack ($\langle\Theta_{{\mathrm{{exp}}}}\rangle = 0.5$, $A_{{\mathrm{{ISW}}}}^{{\mathrm{{void}}}} = {A_void_low:.2f}\times$)",
 )
 ax1.set_xlim(1.25, 0.0)
