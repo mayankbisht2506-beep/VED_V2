@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-!pip install scipy numpy matplotlib pandas requests
+# !pip install -q scipy numpy matplotlib pandas requests
 
 import os
 import requests
@@ -13,8 +13,8 @@ from scipy.optimize import minimize_scalar
 # 1. SETUP & DATA DOWNLOAD
 # ==========================================
 print("--- RUNNING PANTHEON+ SHAPE CONSISTENCY TEST (TEST III, Sec. 8.3.5) ---")
-print("Objective: Verify Marginalized Hubble-Flow Expansion Shape (Table 7 & Table 8)")
-print("Engine: Direct-Sum Single-Metric Trajectory (Eq. 132-133, Width = 0.082)")
+print("Objective: Verify Marginalized Hubble-Flow Expansion Shape (Eq. 137, Tables 7 & 8)")
+print("Engine: Direct-Sum Single-Metric Trajectory (Eqs. 134-136, Width = 0.082)")
 
 DATA_URL = (
     "https://raw.githubusercontent.com/PantheonPlusSH0ES/DataRelease/main/"
@@ -54,12 +54,12 @@ else:
 del raw_cov
 
 # ==========================================
-# 2. DIRECT-SUM SINGLE-METRIC ENGINE (EQ. 132-133)
+# 2. DIRECT-SUM SINGLE-METRIC ENGINE (EQS. 134-136)
 # ==========================================
 C_LIGHT = 299792.458
 Z_TRANS = 0.641                     # Simple Cubic percolation redshift (Eq. 14)
-WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 134)
-Z_C = 1.0e6                         # Born-Infeld UV saturation crossover (Sec. 7.11)
+WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 136)
+Z_C = 1.0e6                         # Born-Infeld UV saturation crossover (Sec. 7.11.1)
 OMEGA_R_PHYS = 4.1837e-5            # Physical photon + neutrino radiation density
 
 # Planck 2018 Baseline
@@ -67,52 +67,46 @@ H0_PLANCK = 67.36
 OM_PLANCK = 0.3153
 
 # Zero-Parameter VED Direct-Sum Constants (k = 0)
-OM_EPOCH_I = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-SAFETY_MARGIN = 1.0 - 2.0 / 137.0
-ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 61)
-DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 104)
-B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735106 (Eq. 106)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 4)
+SAFETY_MARGIN = 1.0 - 2.0 / 137.0          # Radiative safety margin (Eq. 61)
+ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 62)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 105)
+B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735106 (Eq. 107)
 
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
-DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 97)
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 99)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2)
+DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 98)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 100)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
 
-H_FAST_EXACT = 75.6129
-H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1
-OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279
-OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226
+H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Epoch I ceiling (Eq. 102)
+H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 108)
+OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 104)
+OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 106)
 
 
 def safe_sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
 
 
-# Precompute asymptotic Bingham creep f_DE(infty) and 20,000-point quadrature grid
+# Inline '*' placement prevents Markdown editors from converting leading '* ' into '- '
 Z_ASYMP = np.linspace(0.0, 2000.0, 100000)
 S_ASYMP = safe_sigmoid((Z_TRANS - Z_ASYMP) / WIDTH)
-F_DE_ASYMP = np.exp(
-    -CREEP_COEFF
-    * np.concatenate([
-        [0.0],
-        np.cumsum(
-            0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:]))
-            * np.diff(Z_ASYMP)
-        ),
-    ])
-)
+_CREEP_ASYMP = np.concatenate([
+    [0.0],
+    np.cumsum(0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:])) * np.diff(Z_ASYMP)),
+])
+F_DE_ASYMP = np.exp(-CREEP_COEFF * _CREEP_ASYMP)
 F_DE_INF = float(F_DE_ASYMP[-1])
 S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
-G_POL_0 = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
+CHI_G_0 = (DELTA_EFF * (1.0 - S_AT_0)) / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
 
 Z_MAX_ALL = float(df["zHD"].max()) * 1.02
 Z_GRID = np.linspace(0.0, Z_MAX_ALL, 20000)
 DZ_GRID = np.diff(Z_GRID)
 S_GRID = safe_sigmoid((Z_TRANS - Z_GRID) / WIDTH)
-GC_GRID = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_GRID))
-GP_GRID = 1.0 + (GC_GRID - 1.0) / np.sqrt(1.0 + ((1.0 + Z_GRID) / (1.0 + Z_C)) ** 8)
+CHI_G_GRID = (DELTA_EFF * (1.0 - S_GRID)) / (1.0 - DELTA_EFF * (1.0 - S_GRID))
 CUBED_GRID = (1.0 + Z_GRID) ** 3
 QUART_GRID = (1.0 + Z_GRID) ** 4
 F_DE_GRID = np.interp(Z_GRID, Z_ASYMP, F_DE_ASYMP)
@@ -131,17 +125,23 @@ def get_mu_lcdm(z_hd_arr, z_hel_arr, om_val, h0_val=H0_PLANCK):
 
 
 def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
-    """Zero-parameter Direct-Sum VED distance modulus (Eq. 132-133, Delta M_SNIa = 0)."""
+    """Zero-parameter Direct-Sum VED distance modulus (Eqs. 134-135, Delta M_SNIa = 0)."""
     hl = h_local / 100.0
     or_0 = OMEGA_R_PHYS / (hl ** 2)
+    or_zc = or_0 * ((1.0 + Z_C) ** 4)
+    x_0 = (OM_PHYS_THEORY + or_0) / or_zc
+    g_pol_0 = 1.0 + CHI_G_0 / np.sqrt(1.0 + (x_0 ** 2))
+    x_grid = (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID) / or_zc
+    gp_grid = 1.0 + CHI_G_GRID / np.sqrt(1.0 + (x_grid ** 2))
+
     c_i = (1.0 - OM_EPOCH_I) / (1.0 - DELTA_OMEGA) - G_EARLY * or_0
     om_de_0 = (
-        1.0 - G_POL_0 * (OM_PHYS_THEORY + or_0) - DELTA_OMEGA * S_AT_0 - c_i * (1.0 - S_AT_0)
+        1.0 - g_pol_0 * (OM_PHYS_THEORY + or_0) - DELTA_OMEGA * S_AT_0 - c_i * (1.0 - S_AT_0)
     ) / (1.0 - F_DE_INF * (1.0 - S_AT_0))
     dom_lat = c_i - om_de_0 * F_DE_INF
 
     e2_grid = (
-        GP_GRID * (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID)
+        gp_grid * (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID)
         + DELTA_OMEGA * S_GRID * CUBED_GRID
         + om_de_0 * F_DE_GRID
         + dom_lat * (1.0 - S_GRID)
@@ -154,7 +154,7 @@ def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
 
 
 # ==========================================
-# 3. EXACT ANALYTIC M_B-MARGINALIZED SHAPE AUDIT
+# 3. EXACT ANALYTIC M_B-MARGINALIZED SHAPE AUDIT (SEC. 8.3.5, EQ. 137)
 # ==========================================
 def run_shape_audit(mask_bool, label_str, use_mb_corr=True):
     df_sub = df[mask_bool].reset_index(drop=True)
@@ -187,7 +187,7 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True):
     mu_pl = get_mu_lcdm(z_hd_sub, z_hel_sub, OM_PLANCK, H0_PLANCK)
     chi2_pl, shift_pl = analytic_marg_chi2(mu_pl)
 
-    # 2. Best-Fit Flat LCDM (Om floated on Hubble flow, Eq. 135 & Table 7 baseline)
+    # 2. Best-Fit Flat LCDM (Om floated on Hubble flow: k_shape = 1, Eq. 137 & Table 7 baseline)
     res_opt = minimize_scalar(
         lambda om: analytic_marg_chi2(get_mu_lcdm(z_hd_sub, z_hel_sub, om, H0_PLANCK))[0],
         bounds=(0.15, 0.55),
@@ -198,19 +198,20 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True):
     mu_opt = get_mu_lcdm(z_hd_sub, z_hel_sub, om_lcdm_opt, H0_PLANCK)
     chi2_opt, shift_opt = analytic_marg_chi2(mu_opt)
 
-    # 3. Zero-Parameter VED Direct-Sum Theory (75.61 -> 73.61, Om_eff = 0.3226)
+    # 3. Zero-Parameter VED Direct-Sum Theory (k_shape = 0: 75.61 -> 73.61, Om_eff = 0.3226)
     mu_ved = get_mu_ved_direct_sum(z_hd_sub, z_hel_sub, H_LOCAL_EXACT)
     chi2_ved, shift_ved = analytic_marg_chi2(mu_ved)
 
     dchi2_vs_opt = chi2_ved - chi2_opt
+    daic_vs_opt = dchi2_vs_opt - 2.0  # VED has k_shape = 0 vs. k_shape = 1 for floated-Om LCDM
     dchi2_vs_pl = chi2_ved - chi2_pl
 
     print(f"\n=== {label_str} (N = {n_sub}) ===")
-    print(f"Planck LCDM (Om = 0.3153 fixed) Marg. Chi2:    {chi2_pl:.2f}")
-    print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2: {chi2_opt:.2f}")
-    print(f"VED Direct-Sum (k = 0, Om_eff = 0.3226) Chi2:  {chi2_ved:.2f}")
-    print(f"-> Delta Chi2 vs. Best-Fit LCDM (Eq. 135 / Tab 7): {dchi2_vs_opt:+.2f} (Delta Chi2/N = {dchi2_vs_opt/n_sub:+.5f})")
-    print(f"-> Delta Chi2 vs. Fixed Planck  (Table 8 budget):  {dchi2_vs_pl:+.2f}")
+    print(f"Planck LCDM (Om = 0.3153 fixed) Marg. Chi2:    {chi2_pl:.2f} (Paper: 1387.31)")
+    print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2: {chi2_opt:.2f} (Paper: 0.3324 / 1386.41)")
+    print(f"VED Direct-Sum (k = 0, Om_eff = 0.3226) Chi2:  {chi2_ved:.2f} (Paper: 1388.66)")
+    print(f"-> Delta Chi2 vs. Best-Fit LCDM (Eq. 137 / Tab 7): {dchi2_vs_opt:+.2f} (Delta AIC_opt = {daic_vs_opt:+.2f}; Paper: +2.25 / +0.25)")
+    print(f"-> Delta Chi2 vs. Fixed Planck  (Eq. 137 / Tab 8): {dchi2_vs_pl:+.2f} (Paper: +1.34 for N=1580; +1.41 for N=1590)")
 
     return {
         "df": df_sub,
@@ -225,6 +226,7 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True):
         "mu_ved": mu_ved,
         "shift_ved": shift_ved,
         "dchi2_vs_opt": dchi2_vs_opt,
+        "daic_vs_opt": daic_vs_opt,
         "dchi2_vs_pl": dchi2_vs_pl,
     }
 
@@ -237,7 +239,7 @@ res_1580 = run_shape_audit(
     use_mb_corr=True,
 )
 
-# Also print inclusive zHD > 0.01 (N = 1590) check referenced parenthetically in Sec. 8.3.5
+# Also print inclusive zHD > 0.01 (N = 1590) check referenced parenthetically in Sec. 8.3.5 (Eq. 137)
 mask_all_z001 = df["zHD"] > 0.01
 res_1590 = run_shape_audit(
     mask_all_z001,
@@ -255,12 +257,12 @@ diff_pl_dense = (mu_v_dense + res_1580["shift_ved"]) - (mu_pl_dense + res_1580["
 diff_opt_dense = (mu_v_dense + res_1580["shift_ved"]) - (mu_opt_dense + res_1580["shift_opt"])
 print(
     f"\nDirect-Sum Shape Span across [0.01, {z_dense[-1]:.2f}]: "
-    f"vs. Planck max |diff| = {np.max(np.abs(diff_pl_dense)):.4f} mag (peak-to-peak {np.ptp(diff_pl_dense):.4f} mag); "
-    f"vs. Best-Fit LCDM max |diff| = {np.max(np.abs(diff_opt_dense)):.4f} mag"
+    f"vs. Planck max |diff| = {np.max(np.abs(diff_pl_dense)):.4f} mag (peak-to-peak {np.ptp(diff_pl_dense):.4f} mag; Paper: <=0.027 / 0.030); "
+    f"vs. Best-Fit LCDM max |diff| = {np.max(np.abs(diff_opt_dense)):.4f} mag (Paper: <=0.010)"
 )
 
 # ==========================================
-# 4. PUBLICATION PLOT (SAVED TO EXACT SECTION 8.3.4 FILENAME)
+# 4. PUBLICATION PLOT (SAVED TO EXACT FIGURE 3 BOTTOM FILENAME)
 # ==========================================
 plt.figure(figsize=(10, 6))
 resid_data_pl = res_1580["y_obs"] - (res_1580["mu_pl"] + res_1580["shift_pl"])
@@ -276,19 +278,19 @@ plt.plot(
 )
 plt.plot(
     z_dense, diff_opt_dense, "navy", linestyle="--", linewidth=2.2,
-    label=rf"Direct-Sum VED $-$ Best-Fit $\Lambda$CDM ($\Omega_m={res_1580['om_opt']:.3f}$, $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$)",
+    label=rf"Direct-Sum VED $-$ Best-Fit $\Lambda$CDM ($\Omega_m={res_1580['om_opt']:.3f}$, $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$, $\Delta\mathrm{{AIC}} = {res_1580['daic_vs_opt']:+.2f}$)",
 )
 
 plt.axhline(0.0, color="k", linestyle=":")
 plt.title(
     r"Pantheon+ Test III: Marginalized Hubble-Flow Shape Consistency ($z_{\mathrm{HD}} > 0.01$)"
     + "\n"
-    + rf"$\Delta\chi^2_{{\mathrm{{Planck}}}} = {res_1580['dchi2_vs_pl']:+.2f}$ vs. Planck $\Lambda$CDM  |  $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$ vs. Floated-$\Omega_m$ $\Lambda$CDM",
-    fontsize=12.5,
+    + rf"$\Delta\chi^2_{{\mathrm{{Planck}}}} = {res_1580['dchi2_vs_pl']:+.2f}$ vs. Planck $\Lambda$CDM  |  $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$ ($\Delta\mathrm{{AIC}} = {res_1580['daic_vs_opt']:+.2f}$) vs. Floated-$\Omega_m$ $\Lambda$CDM",
+    fontsize=12.2,
 )
 plt.xlabel(r"Redshift $z$", fontsize=12)
 plt.ylabel(r"Marginalized Shape Residual $\Delta\mu(z)$ (mag)", fontsize=12)
-plt.legend(fontsize=9.5, loc="lower left", framealpha=0.93)
+plt.legend(fontsize=9.3, loc="lower left", framealpha=0.93)
 plt.ylim(-0.25, 0.25)
 plt.grid(True, alpha=0.3)
 plt.tight_layout()
@@ -296,5 +298,5 @@ plt.tight_layout()
 # Save directly to Figure3b_Pantheon_Shape.png (loaded by main.tex) plus archive alias
 for fname in ("Figure3b_Pantheon_Shape.png", "Figure3b_Pantheon_Shape_Test_Covariant.png"):
     plt.savefig(fname, dpi=300, bbox_inches="tight")
-print("\nSaved 'Figure3b_Pantheon_Shape.png' (matches Sec. 8.3.4 LaTeX) and 'Figure3b_Pantheon_Shape_Test_Covariant.png'.")
+print("\nSaved 'Figure3b_Pantheon_Shape.png' (matches Secs. 8.3.4-8.3.5 / Fig. 3 Bottom LaTeX) and 'Figure3b_Pantheon_Shape_Test_Covariant.png'.")
 plt.show()
