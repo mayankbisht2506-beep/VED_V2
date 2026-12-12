@@ -47,13 +47,13 @@ n_events = len(cms_mass_data)
 print(f"Loaded N = {n_events} CMS dimuon events (mass span: {cms_mass_data.min():.2f} to {cms_mass_data.max():.2f} GeV).")
 
 # ==========================================
-# 2. VED & STANDARD MODEL ELECTROWEAK CONSTANTS (SECS. 5.5, 6.7 & 8.8.2)
+# 2. VED & STANDARD MODEL ELECTROWEAK CONSTANTS (SECS. 4.1.2, 4.4.3, 6.6 & 8.8.2)
 # ==========================================
-M_Z_PDG = 91.1876                 # PDG Z^0 pole mass (GeV)
+M_Z_PDG = 91.1876                 # PDG Z^0 pole mass (GeV, Sec. 6.1 & Sec. 8.8.1)
 GAMMA_Z_PDG = 2.4952              # PDG Z^0 total decay width (GeV)
-M_H_PHYS = 125.30                 # VED physical on-shell Higgs pole mass (GeV, Sec. 5.5)
-Z_COORD_BCC = 8.0                 # Intra-grain two-layer BCC coordination (Sec. 6.7)
-M_DM_VED = Z_COORD_BCC * M_H_PHYS # 1002.4 GeV Dirac vacancy doublet mass (Eq. 83)
+M_H_PHYS = 125.30                 # VED physical on-shell Higgs pole mass (GeV, Sec. 4.4.3, Eq. 58)
+Z_COORD_BCC = 8.0                 # Intra-grain two-layer BCC coordination (Sec. 4.1.2 & Sec. 6.6)
+M_DM_VED = Z_COORD_BCC * M_H_PHYS # 1002.4 GeV Dirac vacancy doublet mass (Sec. 6.6, Eq. 81)
 SQRT_S_PAIR = 2.0 * M_DM_VED      # 2004.8 GeV = 2.005 TeV Psi_1 Psi_1_bar threshold (Sec. 8.8.2)
 
 # ==========================================
@@ -93,7 +93,7 @@ print(f"Anomalous Sub-TeV Thresholds: 0 (Events >= 1 TeV in control sample: {n_a
 print(f"Lorentz-Invariant Threshold:  sqrt(s_hat) >= 2 * M_DM = {SQRT_S_PAIR:.1f} GeV ({SQRT_S_PAIR / 1e3:.3f} TeV)")
 
 # ==========================================
-# 4. PUBLICATION FIGURE (SAVED TO EXACT SECTION 8.8.1 FILENAME)
+# 4. PUBLICATION FIGURE (SAVED TO EXACT SECTION 8.8.1 / FIGURE 5 FILENAME)
 # ==========================================
 fig, ax = plt.subplots(figsize=(11.4, 6.5))
 
@@ -204,5 +204,5 @@ ax_in.legend(loc="upper left", fontsize=7.4, framealpha=0.92)
 plt.tight_layout()
 for fname in ("vacuum_fracture_test.png", "vacuum_fracture_test.pdf"):
     plt.savefig(fname, dpi=300, bbox_inches="tight")
-print("\nSaved 'vacuum_fracture_test.png' (matches Sec. 8.8.1 LaTeX) and 'vacuum_fracture_test.pdf'.")
+print("\nSaved 'vacuum_fracture_test.png' (matches Sec. 8.8.1 / Fig. 5 LaTeX) and 'vacuum_fracture_test.pdf'.")
 plt.show()
