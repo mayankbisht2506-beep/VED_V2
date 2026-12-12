@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install scipy numpy matplotlib pandas requests
+# !pip install -q scipy numpy matplotlib pandas requests
 
 import os
 import requests
@@ -13,7 +13,7 @@ from scipy.linalg import cho_factor, cho_solve
 # ==========================================
 print("--- RUNNING PANTHEON+ TENSION TEST (ABSOLUTE MAGNITUDE, Sec. 8.3.4) ---")
 print("Objective: Verify Test II (Zero-Parameter Direct-Sum Theory, k = 0)")
-print("Engine: Direct-Sum Single-Metric Trajectory (Eq. 132-133, Width = 0.082)")
+print("Engine: Direct-Sum Single-Metric Trajectory (Eqs. 134-135, Width = 0.082)")
 
 DATA_URL = (
     "https://raw.githubusercontent.com/PantheonPlusSH0ES/DataRelease/main/"
@@ -78,12 +78,12 @@ def compute_chi2(residuals):
 
 
 # ==========================================
-# 3. DIRECT-SUM SINGLE-METRIC ENGINE (EQ. 132-133)
+# 3. DIRECT-SUM SINGLE-METRIC ENGINE (EQS. 134-136)
 # ==========================================
 C_LIGHT = 299792.458
 Z_TRANS = 0.641                     # Simple Cubic percolation redshift (Eq. 14)
-WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 134)
-Z_C = 1.0e6                         # Born-Infeld UV saturation crossover (Sec. 7.11)
+WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 136)
+Z_C = 1.0e6                         # Born-Infeld UV saturation crossover (Sec. 7.11.1)
 OMEGA_R_PHYS = 4.1837e-5            # Physical photon + neutrino radiation density
 
 # --- MODEL A: PLANCK 2018 LCDM (Baseline Control) ---
@@ -92,53 +92,47 @@ SIGMA_PLANCK = 0.54
 OM_PLANCK = 0.3153
 
 # --- MODEL B: VACUUM ELASTODYNAMICS (k = 0 Late-Time Fitted Parameters) ---
-OM_EPOCH_I = 0.311608
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-SAFETY_MARGIN = 1.0 - 2.0 / 137.0
-ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 61)
-DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 104)
-B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735106 (Eq. 106)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eq. 90)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 4)
+SAFETY_MARGIN = 1.0 - 2.0 / 137.0          # Radiative safety margin (Eq. 61)
+ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568315 (Eq. 62)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522772 (Eq. 105)
+B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735106 (Eq. 107)
 
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
-DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 97)
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 98)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 99)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2)
+DELTA_GEO = 0.225                          # sin(theta_C) (Eq. 98)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 99)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 100)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
 
-H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Epoch I ceiling (Eq. 101)
-H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 107)
+H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Epoch I ceiling (Eq. 102)
+H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 108)
 H_FAST = round(H_FAST_EXACT, 2)            # 75.61
 H_LOCAL = round(H_LOCAL_EXACT, 2)          # 73.61
-OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 103)
-OM_EFFECTIVE = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)          # 0.3226   (Eq. 105)
+OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 104)
+OM_EFFECTIVE = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)          # 0.3226   (Eq. 106)
 
 
 def safe_sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
 
 
-# Precompute asymptotic Bingham creep f_DE(infty) and 20,000-point quadrature grid
+# Inline '*' placement prevents Markdown editors from converting leading '* ' into '- '
 Z_ASYMP = np.linspace(0.0, 2000.0, 100000)
 S_ASYMP = safe_sigmoid((Z_TRANS - Z_ASYMP) / WIDTH)
-F_DE_ASYMP = np.exp(
-    -CREEP_COEFF
-    * np.concatenate([
-        [0.0],
-        np.cumsum(
-            0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:]))
-            * np.diff(Z_ASYMP)
-        ),
-    ])
-)
+_CREEP_ASYMP = np.concatenate([
+    [0.0],
+    np.cumsum(0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:])) * np.diff(Z_ASYMP)),
+])
+F_DE_ASYMP = np.exp(-CREEP_COEFF * _CREEP_ASYMP)
 F_DE_INF = float(F_DE_ASYMP[-1])
 S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
-G_POL_0 = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
+CHI_G_0 = (DELTA_EFF * (1.0 - S_AT_0)) / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
 
 Z_GRID = np.linspace(0.0, float(np.max(z_hd)) * 1.02, 20000)
 DZ_GRID = np.diff(Z_GRID)
 S_GRID = safe_sigmoid((Z_TRANS - Z_GRID) / WIDTH)
-GC_GRID = 1.0 / (1.0 - DELTA_EFF * (1.0 - S_GRID))
-GP_GRID = 1.0 + (GC_GRID - 1.0) / np.sqrt(1.0 + ((1.0 + Z_GRID) / (1.0 + Z_C)) ** 8)
+CHI_G_GRID = (DELTA_EFF * (1.0 - S_GRID)) / (1.0 - DELTA_EFF * (1.0 - S_GRID))
 CUBED_GRID = (1.0 + Z_GRID) ** 3
 QUART_GRID = (1.0 + Z_GRID) ** 4
 F_DE_GRID = np.interp(Z_GRID, Z_ASYMP, F_DE_ASYMP)
@@ -157,20 +151,26 @@ def get_mu_planck(z_hd_arr, z_hel_arr):
 
 def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
     """
-    Zero-parameter Direct-Sum VED distance modulus (Sec. 7.3 & Sec. 8.3.1, Eq. 132-133).
+    Zero-parameter Direct-Sum VED distance modulus (Sec. 7.3 & Sec. 8.3.1, Eqs. 134-135).
     Enforces Intra-Grain Clock Invariance (1 + z_obs = a_0/a, zero z_metric truncation)
     and Eshelby-Gauss Host-Halo White-Dwarf Invariance (Delta M_SNIa = 0).
     """
     hl = h_local / 100.0
     or_0 = OMEGA_R_PHYS / (hl ** 2)
+    or_zc = or_0 * ((1.0 + Z_C) ** 4)
+    x_0 = (OM_PHYS_THEORY + or_0) / or_zc
+    g_pol_0 = 1.0 + CHI_G_0 / np.sqrt(1.0 + (x_0 ** 2))
+    x_grid = (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID) / or_zc
+    gp_grid = 1.0 + CHI_G_GRID / np.sqrt(1.0 + (x_grid ** 2))
+
     c_i = (1.0 - OM_EPOCH_I) / (1.0 - DELTA_OMEGA) - G_EARLY * or_0
     om_de_0 = (
-        1.0 - G_POL_0 * (OM_PHYS_THEORY + or_0) - DELTA_OMEGA * S_AT_0 - c_i * (1.0 - S_AT_0)
+        1.0 - g_pol_0 * (OM_PHYS_THEORY + or_0) - DELTA_OMEGA * S_AT_0 - c_i * (1.0 - S_AT_0)
     ) / (1.0 - F_DE_INF * (1.0 - S_AT_0))
     dom_lat = c_i - om_de_0 * F_DE_INF
 
     e2_grid = (
-        GP_GRID * (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID)
+        gp_grid * (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID)
         + DELTA_OMEGA * S_GRID * CUBED_GRID
         + om_de_0 * F_DE_GRID
         + dom_lat * (1.0 - S_GRID)
@@ -186,7 +186,7 @@ mu_planck = get_mu_planck(z_hd, z_hel)
 mu_viscous = get_mu_ved_direct_sum(z_hd, z_hel, H_LOCAL_EXACT)
 
 # ==========================================
-# 4. RIGOROUS STATISTICS (PARTITIONED AUDIT)
+# 4. RIGOROUS STATISTICS (PARTITIONED AUDIT, SEC. 8.3.4, TABLE 7 & TABLE 8)
 # ==========================================
 print("Evaluating Absolute Calibration (42 Cepheid Hosts) & Full Covariance Projections...")
 
@@ -210,19 +210,19 @@ chi2_planck_full = compute_chi2(R_planck_full)
 chi2_viscous_full = compute_chi2(R_viscous_full)
 d_chi2_full = chi2_viscous_full - chi2_planck_full
 
-print("\n" + "=" * 70)
+print("\n" + "=" * 72)
 print("FINAL TEST II RESULTS (Zero-Parameter Direct-Sum Theory, k = 0)")
-print("=" * 70)
-print("--- REGIME IA: 42 CEPHEID HOSTS (Orthogonal Calibration Prior, Table 7 & 8) ---")
-print(f"Chi2 (Planck Baseline): {chi2_planck_cal:8.2f}  (~5.25 sigma tension)")
-print(f"Chi2 (Vacuum Theory):   {chi2_viscous_cal:8.2f}  ({sigma_viscous_cal:.2f} sigma vs. SH0ES)")
+print("=" * 72)
+print("--- REGIME IA: 42 CEPHEID HOSTS (Orthogonal Calibration Prior, Tables 7 & 8) ---")
+print(f"Chi2 (Planck Baseline): {chi2_planck_cal:8.2f}  (~5.25 sigma tension; Paper: 27.59)")
+print(f"Chi2 (Vacuum Theory):   {chi2_viscous_cal:8.2f}  ({sigma_viscous_cal:.2f} sigma vs. SH0ES; Paper: 0.25, 0.55s)")
 print(f"Delta Chi2 (Cal Prior): {d_chi2_cal:+8.2f}  (Matches Table 7 & Table 8 = -27.33)")
-print("-" * 70)
+print("-" * 72)
 print("--- REGIME IB: FULL N=1701 COVARIANCE PROJECTION (Fixed Zero-Point) ---")
-print(f"Chi2 (Planck Full):     {chi2_planck_full:8.2f}")
-print(f"Chi2 (Vacuum Full):     {chi2_viscous_full:8.2f}")
-print(f"Delta Chi2 (Full Vec):  {d_chi2_full:+8.2f}  (Unmarginalized MU_SH0ES vector)")
-print("=" * 70)
+print(f"Chi2 (Planck Full):     {chi2_planck_full:8.2f}  (Paper: 4327.48)")
+print(f"Chi2 (Vacuum Full):     {chi2_viscous_full:8.2f}  (Paper: 1764.73)")
+print(f"Delta Chi2 (Full Vec):  {d_chi2_full:+8.2f}  (Paper: -2562.75; Fig. 3: -2562.8)")
+print("=" * 72)
 
 # ==========================================
 # 5. PUBLICATION PLOTTING (SAVED TO EXACT SECTION 8.3.4 FILENAME)
