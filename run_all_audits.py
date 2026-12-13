@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-Vacuum Elastodynamics (VED) — Master 25-Script Verification & Audit Driver
-Reference: Vacuum_Elastodynamics_Ultra_Updated
+Vacuum Elastodynamics (VED_V2) — Master 26-Script Verification & Audit Driver
+Reference: Vacuum_Elastodynamics_Part1_Updated-v3 (Dual-Branch Option 1 Edition)
 
-Executes all 25 validation scripts in /src/ headlessly (MPLBACKEND=Agg), performing:
-1. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
+Executes all 26 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
+1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
+   when Pantheon+SH0ES_STAT+SYS.cov or DESI DR2 GCcomb_cov.txt is not yet cached locally.
+2. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
    and obsolete pre-Direct-Sum / pre-audit constants such as 72.67, 74.65, 0.3639, 1.86e-39, -0.38).
-2. Subprocess execution with configurable per-script timeouts and /data/ cache linking.
-3. Output numerical hygiene checks (exit code, NaN/Inf overflow detection, [ FAIL ] verdicts).
-4. Value-anchored manuscript benchmark regex matching and freshly written figure asset verification.
-5. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
+3. Subprocess execution with configurable per-script timeouts and /data/ cache linking.
+4. Output numerical hygiene checks (exit code, NaN/Inf overflow detection, [ FAIL ] verdicts).
+5. Value-anchored manuscript benchmark regex matching and freshly written figure asset verification.
+6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
 """
 
 import argparse
@@ -42,7 +44,10 @@ class AuditSpec:
 
 
 # =============================================================================
-# CANONICAL 25-SCRIPT VALIDATION CATALOG (MATCHES UPDATED README.md & MANUSCRIPT)
+# CANONICAL 26-SCRIPT VALIDATION CATALOG (MATCHES UPDATED README.md & MANUSCRIPT)
+# Note: Insertion of Table 5 (tab:zener_branch) in Sec. 7.10.4 renumbers downstream
+#       manuscript tables to Table 6 (BBN), Table 7 (CC), Table 8 (Pantheon+),
+#       Table 9 (Global Budget), Table 10 (Scorecard), and Table 11 (E8 Spectrum).
 # =============================================================================
 AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     # 1. Core Resolution (H0 & S8 Tensions) — 4 Scripts
@@ -54,7 +59,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         2, "1. Core Resolution (H0 & S8)",
-        "S8_KiDS_DES.py", "Secs. 7.6-7.7, Tabs. 3, 8 & 9 (Eqs. 118-124)",
+        "S8_KiDS_DES.py", "Secs. 7.6-7.7, Tabs. 3, 5, 9 & 10 (Eqs. 118-124)",
         "Weak-lensing S8 & Stage-III survey audit via pure quadratic drag",
         r"sigma_8,VED\s*=\s*0\.815",
         ("S8_Resolution_Proof_Updated.png",),
@@ -68,7 +73,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         3, "1. Core Resolution (H0 & S8)",
-        "generate_Figure3a_tension.py", "Sec. 8.3.4, Fig. 3 Top, Tabs. 7-8",
+        "generate_Figure3a_tension.py", "Sec. 8.3.4, Fig. 3 Top, Tabs. 8-9",
         "Pantheon+ Test II: k=0 42-host Cepheid calibration audit",
         r"Delta Chi2 \(Cal Prior\):\s*-27\.33",
         ("Figure3a_Metric.png",),
@@ -78,7 +83,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         4, "1. Core Resolution (H0 & S8)",
-        "validate_vacuum_tension_resolution.py", "Sec. 8.3.3, Table 7",
+        "validate_vacuum_tension_resolution.py", "Sec. 8.3.3, Table 8",
         "Pantheon+ Test I: Raw N=1701 Cholesky covariance stress test",
         r"(-2565\.0|-2565\.1|73\.42|1762\.4)", (),
     ),
@@ -107,19 +112,19 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         7, "2. Microphysics & Dark Sector",
-        "validate_lithium_solution.py", "Sec. 7.11.2, Table 5",
+        "validate_lithium_solution.py", "Sec. 7.11.2, Table 6",
         "Post-BBN dielectric saturation (G_BBN=G_0) + Pop II diffusion & NGC 6397",
         r"(1\.60|3\.06|2\.39|0\.07)", (),
     ),
     AuditSpec(
         8, "2. Microphysics & Dark Sector",
-        "validate_deuterium_robust.py", "Sec. 7.11.1, Table 5",
+        "validate_deuterium_robust.py", "Sec. 7.11.1, Table 6",
         "Post-bottleneck LUNA/PArthENoPE Gamow Deuterium burn kinetics",
         r"(2\.442|1\.70|0\.02287)", (),
     ),
     AuditSpec(
         9, "2. Microphysics & Dark Sector",
-        "validate_BBN_stability.py", "Sec. 7.11.1 (Eqs. 128-130), Tab. 5",
+        "validate_BBN_stability.py", "Sec. 7.11.1 (Eqs. 128-130), Tab. 6",
         "Weinberg-Coulomb n<->p freeze-out & post-BBN dielectric saturation NEC check",
         r"0\.2451", ("validate_BBN_stability.png",),
     ),
@@ -202,7 +207,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         20, "4. Observational Probes",
-        "validate_BAO_ladder.py", "Sec. 7.10.3, Table 4 & Table 8",
+        "validate_BAO_ladder.py", "Sec. 7.10.3, Table 4 & Table 9",
         "Cross-epoch BAO (r_d=132.30): 16-pt DR1 & 13-bin DESI DR2",
         r"(37\.4[012]|\+60\.59|\+27\.[678])", ("Figure_BAO_Unified_Audit_Exact.pdf",),
     ),
@@ -220,15 +225,15 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         23, "4. Observational Probes",
-        "cosmic_chronometers_test.py", "Sec. 8.2, Table 6",
+        "cosmic_chronometers_test.py", "Sec. 8.2, Table 7",
         "Out-of-sample Cosmic Chronometers (N=31, k=0, G_local=G_0)",
         r"(27\.67|0\.89|0\.64|\+12\.78)", (),
     ),
 
-    # 5. Global Statistical Verdict — 2 Scripts
+    # 5. Global Statistical Verdict — 3 Scripts
     AuditSpec(
         24, "5. Global Statistical Verdict",
-        "validate_global_stats.py", "Sec. 9.11, Table 8",
+        "validate_global_stats.py", "Sec. 9.11, Table 9",
         "Live non-overlapping multi-probe Delta chi^2 budget (k=0)",
         r"(\+13\.7[38]|\+46\.6[23]|-27\.33)", (),
     ),
@@ -238,6 +243,23 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         "CMB-blind Joint MCMC (N=1657 SN + 31 CC, M_B marginalized)",
         r"(72\.20|0\.316|27\.67)", ("MCMC_Plot.png",),
         default_timeout_s=1200, is_heavy_mcmc=True,
+    ),
+    AuditSpec(
+        26, "5. Global Statistical Verdict",
+        "ved_auto_download_and_verify.py", "Secs. 3.2.2, 7.10.4, 9.11 & 10.3, Tabs. 5 & 9",
+        "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Bingham-vs.-Zener audit",
+        r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.31",
+        (),
+        default_timeout_s=360,
+        required_patterns=(
+            r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
+            r"133\.96\s*\|\s*0\.1413\s*\|\s*0\.02206",
+            r"86\.55\s*\|\s*\+56\.41",
+            r"40\.34\s*\|\s*\+10\.20",
+            r"19\.83\s*\|\s*-10\.31",
+            r"0\.751\s*\|\s*\+4\.64\s*\|\s*-18\.72",
+            r"1751\.59",
+        ),
     ),
 )
 
@@ -277,6 +299,17 @@ NAN_INF_OUT_RE = re.compile(
 EXPLICIT_FAIL_OUT_RE = re.compile(
     r"(\[\s*FAIL(?:ED)?\s*\]|VERDICT:\s*FAIL|Model fails global audit|Traceback \(most recent call last\))",
     re.IGNORECASE,
+)
+
+CACHED_DATASET_FILES: Tuple[str, ...] = (
+    "Pantheon+SH0ES.dat",
+    "Pantheon+SH0ES_STAT+SYS.cov",
+    "Pantheon+SH0ES_STAT+SYS.cov.npy",
+    "GCcomb_mean.txt",
+    "GCcomb_cov.txt",
+    "desi_gaussian_bao_ALL_GCcomb_mean.txt",
+    "desi_gaussian_bao_ALL_GCcomb_cov.txt",
+    "Zmumu.root",
 )
 
 
@@ -332,12 +365,12 @@ class AuditResult:
 
 
 def resolve_script_path(src_dir: Path, fallback_dir: Path, filename: str) -> Optional[Path]:
-    candidate_src = src_dir / filename
-    if candidate_src.is_file():
-        return candidate_src
-    candidate_root = fallback_dir / filename
-    if candidate_root.is_file():
-        return candidate_root
+    """Locate `filename` in /src/, working directory, or the directory housing this driver."""
+    driver_dir = Path(__file__).resolve().parent if "__file__" in globals() else fallback_dir
+    for base in (src_dir, fallback_dir, driver_dir):
+        candidate = base / filename
+        if candidate.is_file():
+            return candidate
     return None
 
 
@@ -345,7 +378,7 @@ def link_cached_datasets(work_dir: Path, data_dir: Path) -> None:
     """Exposes cached files in /data/ inside work_dir to avoid redundant downloads."""
     if not data_dir.is_dir() or data_dir.resolve() == work_dir.resolve():
         return
-    for cache_name in ("Pantheon+SH0ES.dat", "Pantheon+SH0ES_STAT+SYS.cov", "Zmumu.root"):
+    for cache_name in CACHED_DATASET_FILES:
         src_file = data_dir / cache_name
         dst_file = work_dir / cache_name
         if src_file.is_file() and not dst_file.exists():
@@ -353,6 +386,43 @@ def link_cached_datasets(work_dir: Path, data_dir: Path) -> None:
                 dst_file.symlink_to(src_file.resolve())
             except OSError:
                 shutil.copy2(src_file, dst_file)
+
+
+def bootstrap_upstream_datasets(
+    src_dir: Path,
+    work_dir: Path,
+    data_dir: Path,
+    timeout_s: int = 300,
+) -> None:
+    """
+    If Pantheon+SH0ES_STAT+SYS.cov or GCcomb_cov.txt is missing locally (e.g. on a fresh
+    git clone where *.cov is gitignored), run Script #26 (`--download-only`) once upfront
+    so Scripts #3, #4, #17, #20, #24, #25, and #26 all share the validated matrices.
+    """
+    needed = ("Pantheon+SH0ES.dat", "Pantheon+SH0ES_STAT+SYS.cov", "GCcomb_mean.txt", "GCcomb_cov.txt")
+    missing = [
+        fn for fn in needed
+        if not (work_dir / fn).is_file() and not (data_dir / fn).is_file()
+    ]
+    if not missing:
+        return
+
+    s26_path = resolve_script_path(src_dir, work_dir, "ved_auto_download_and_verify.py")
+    if s26_path is None:
+        return
+
+    target_dir = data_dir if data_dir.is_dir() else work_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    print(f"[BOOTSTRAP] Fetching missing upstream covariance files ({', '.join(missing)}) via {s26_path.name}...")
+    try:
+        subprocess.run(
+            [sys.executable, str(s26_path.resolve()), "--download-only", "--data-dir", str(target_dir)],
+            cwd=str(work_dir),
+            timeout=timeout_s,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        print(f"[BOOTSTRAP WARN] Auto-download bootstrap did not complete ({exc}); continuing with local files.")
 
 
 def run_single_audit(
@@ -363,6 +433,7 @@ def run_single_audit(
     skip_mcmc: bool,
     timeout_override: Optional[int],
     strict_mode: bool,
+    extra_args: Tuple[str, ...] = (),
 ) -> AuditResult:
     log_path = log_dir / f"{spec.index:02d}_{Path(spec.filename).stem}.log"
 
@@ -398,7 +469,7 @@ def run_single_audit(
 
     try:
         proc = subprocess.run(
-            [sys.executable, str(script_path.resolve())],
+            [sys.executable, str(script_path.resolve()), *extra_args],
             cwd=str(work_dir),
             env=env,
             capture_output=True,
@@ -474,7 +545,7 @@ def run_single_audit(
     else:
         status = "PASS"
 
-    summary_note = "; ".join(notes_list) if notes_list else "Verified against Ultra_Updated manuscript"
+    summary_note = "; ".join(notes_list) if notes_list else "Verified against Part 1 Updated manuscript"
     return AuditResult(
         spec.index, spec.category, spec.filename, spec.manuscript_ref,
         status, elapsed, proc.returncode, bench_ok, assets_str,
@@ -488,7 +559,7 @@ def run_single_audit(
 def write_markdown_report(results: List[AuditResult], report_path: Path, total_s: float) -> None:
     counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
     lines = [
-        "# Vacuum Elastodynamics — Automated 25-Script Verification Report",
+        "# Vacuum Elastodynamics — Automated 26-Script Verification Report",
         "",
         f"- **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"- **Total Wall Time:** `{total_s:.2f} s`",
@@ -509,19 +580,21 @@ def write_markdown_report(results: List[AuditResult], report_path: Path, total_s
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run all 25 Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
+        description="Run all 26 Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
     )
-    parser.add_argument("--src-dir", default="src", help="Directory containing the 25 Python scripts (default: src)")
+    parser.add_argument("--src-dir", default="src", help="Directory containing the 26 Python scripts (default: src)")
     parser.add_argument("--data-dir", default="data", help="Cached datasets directory (default: data)")
     parser.add_argument("--work-dir", default=".", help="Working directory for execution & figure outputs (default: .)")
     parser.add_argument("--log-dir", default="audit_logs", help="Directory for per-script stdout/stderr logs")
     parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#25)")
+    parser.add_argument("--no-auto-download", action="store_true", help="Disable pre-suite auto-download of missing .cov matrices")
     parser.add_argument("--filter", default="", help="Run only scripts whose filename matches substring/regex")
     parser.add_argument("--timeout", type=int, default=None, help="Override per-script timeout in seconds")
     parser.add_argument("--strict", action="store_true", help="Treat WARN or MISSING scripts as hard failures")
     parser.add_argument("--md-report", default="audit_verification_report.md", help="Output Markdown report path")
     parser.add_argument("--json-report", default="audit_verification_report.json", help="Output JSON report path")
-    args = parser.parse_args(argv)
+    # parse_known_args safely ignores Jupyter / Google Colab '-f kernel-xxxx.json' arguments
+    args, _ = parser.parse_known_args(argv)
 
     work_dir = Path(args.work_dir).resolve()
     src_dir = Path(args.src_dir).resolve()
@@ -529,6 +602,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     log_dir = Path(args.log_dir).resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
+
+    if not args.no_auto_download:
+        bootstrap_upstream_datasets(src_dir, work_dir, data_dir)
     link_cached_datasets(work_dir, data_dir)
 
     selected_specs = [
@@ -537,7 +613,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ]
 
     print("=" * 135)
-    print("   VACUUM ELASTODYNAMICS: MASTER 25-SCRIPT VERIFICATION & VALIDATION RUNNER")
+    print("   VACUUM ELASTODYNAMICS (VED_V2): MASTER 26-SCRIPT VERIFICATION & VALIDATION RUNNER")
     print(f"   Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  Headless MPLBACKEND=Agg")
     print("=" * 135)
 
@@ -554,6 +630,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("-" * 135)
 
         script_path = resolve_script_path(src_dir, work_dir, spec.filename)
+        extra = ("--no-download",) if (args.no_auto_download and spec.index == 26) else ()
         res = run_single_audit(
             spec=spec,
             script_path=script_path,
@@ -562,6 +639,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             skip_mcmc=args.skip_mcmc,
             timeout_override=args.timeout,
             strict_mode=args.strict,
+            extra_args=extra,
         )
         results.append(res)
         note_short = res.notes if len(res.notes) <= 58 else res.notes[:55] + "..."
@@ -606,4 +684,6 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = main()
+    if "ipykernel" not in sys.modules:
+        sys.exit(rc)
