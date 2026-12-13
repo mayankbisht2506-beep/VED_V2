@@ -10,7 +10,7 @@ from scipy.ndimage import gaussian_filter1d
 # =============================================================================
 # VACUUM ELASTODYNAMICS: SECTION 6.7.4 & PREDICTION #1 VALIDATION SUITE
 # Asymmetric Dirac Bi-Sublattice Vacancy Recoil, Sideband & Argon Null Audit
-# Reference: Vacuum_Elastodynamics_Ultra_Updated (Secs. 6.6, 6.7.4, 10.3, App. L)
+# Reference: Vacuum_Elastodynamics_Ultra_Updated (Secs. 2.3.3, 6.6, 6.7.4, 10.3)
 # =============================================================================
 
 # --- 1. FUNDAMENTAL CONSTANTS & AB-INITIO VED PARAMETERS ---
@@ -18,6 +18,7 @@ G_F = 1.1663788e-5               # Fermi constant [GeV^-2]
 HBAR_C_GEV_CM = 1.973269804e-14  # hbar * c [GeV * cm]
 HBAR_C_MEV_FM = 197.3269804      # hbar * c [MeV * fm]
 HBAR_GEV_S = 6.582119569e-25     # hbar [GeV * s]
+GEV_TO_GRAM = 1.78266192e-24     # 1 GeV/c^2 in grams [g]
 C_KM_S = 299792.458              # Speed of light [km / s]
 C_CM_S = C_KM_S * 1.0e5          # Speed of light [cm / s]
 AMU_GEV = 0.93149410242          # Atomic mass unit [GeV]
@@ -33,6 +34,7 @@ M_W_GEV = 80.360
 M_H_PHYS_GEV = M_W_GEV * (np.pi / 2.0) * np.sqrt(1.0 - 2.0 / ALPHA_0_INV)  # 125.304 GeV (Eq. 58)
 Z_EFF_BCC = 8
 M_DM_GEV = Z_EFF_BCC * M_H_PHYS_GEV                                        # 1002.44 GeV (Eq. 81)
+DELTA_M_EW_GEV = 0.355                                                     # +355 MeV 1-loop charged split
 
 M_PL_GEV = 1.220890e19                                                     # Bare G_0 Planck mass [GeV]
 M_PLANCK_RED_GEV = M_PL_GEV / np.sqrt(8.0 * np.pi)                         # 2.4353e18 GeV (Eq. 215)
@@ -47,8 +49,11 @@ SIN2_THETA_W_LOWQ = 0.23867
 MU_N_GEV = (M_DM_GEV * M_N_GEV) / (M_DM_GEV + M_N_GEV)
 SIGMA_N0_CM2 = ((G_F**2) * (MU_N_GEV**2) / (2.0 * np.pi)) * (HBAR_C_GEV_CM**2)  # 7.43e-39 cm^2
 
-# Natural Xenon isotopic composition: (mass_number_A, atomic_mass_amu, abundance_fraction)
+# Natural Xenon isotopic composition (all 9 stable/observationally stable isotopes):
+# (mass_number_A, atomic_mass_amu, IUPAC_abundance_fraction)
 XENON_ISOTOPES = [
+    (124, 123.905893, 0.00095),
+    (126, 125.904274, 0.00089),
     (128, 127.903531, 0.01910),
     (129, 128.904781, 0.26401),
     (130, 129.903509, 0.04071),
@@ -73,25 +78,26 @@ def weak_nuclear_charge_sq(Z, N, sin2_tw=SIN2_THETA_W_MZ):
     return (N - (1.0 - 4.0 * sin2_tw) * Z) ** 2
 
 
-def helm_form_factor_sq(E_R_keV, A, M_A_GeV, shell_model_floor=0.0):
+def helm_form_factor_sq(E_R_keV, A_num, M_A_GeV, shell_model_floor=0.0):
     """
     Lewin-Smith (1996) Helm nuclear form factor squared F_Helm^2(q).
     Optional shell_model_floor models multipole S_00(q) softening of exact Bessel zeros [Ref. 73].
     """
-    E_R_GeV = np.asarray(E_R_keV, dtype=float) * 1.0e-6
+    E_R_GeV = np.maximum(np.asarray(E_R_keV, dtype=float), 0.0) * 1.0e-6
     q_GeV = np.sqrt(2.0 * M_A_GeV * E_R_GeV)
     q_fm_inv = (q_GeV * 1.0e3) / HBAR_C_MEV_FM
 
-    c_fm = 1.23 * (A ** (1.0 / 3.0)) - 0.60
+    c_fm = 1.23 * (A_num ** (1.0 / 3.0)) - 0.60
     a_fm = 0.52
     s_fm = 0.90
     R1_fm = np.sqrt(c_fm**2 + (7.0 / 3.0) * (np.pi**2) * (a_fm**2) - 5.0 * (s_fm**2))
 
     x = q_fm_inv * R1_fm
+    x_safe = np.where(x < 1.0e-6, 1.0, x)
     j1_over_x = np.where(
         x < 1.0e-6,
         1.0 / 3.0,
-        (np.sin(x) - x * np.cos(x)) / (x**3),
+        (np.sin(x_safe) - x_safe * np.cos(x_safe)) / (x_safe**3),
     )
     F_helm = 3.0 * j1_over_x * np.exp(-0.5 * (q_fm_inv * s_fm) ** 2)
     F_sq = F_helm**2
@@ -102,7 +108,7 @@ def helm_form_factor_sq(E_R_keV, A, M_A_GeV, shell_model_floor=0.0):
 
 def vmin_inelastic_km_s(E_R_keV, M_A_GeV, M_DM=M_DM_GEV, delta_keV=DELTA_BENCH_KEV):
     """Minimum lab dark-matter speed [km/s] required for recoil E_R [keV] with splitting delta [keV] (Eq. 88)."""
-    E_R_GeV = np.asarray(E_R_keV, dtype=float) * 1.0e-6
+    E_R_GeV = np.maximum(np.asarray(E_R_keV, dtype=float), 1.0e-9) * 1.0e-6
     delta_GeV = delta_keV * 1.0e-6
     mu_A_GeV = (M_DM * M_A_GeV) / (M_DM + M_A_GeV)
     v_over_c = (1.0 / np.sqrt(2.0 * M_A_GeV * E_R_GeV)) * ((M_A_GeV * E_R_GeV / mu_A_GeV) + delta_GeV)
@@ -230,6 +236,10 @@ def run_dm_direct_detection_audit():
     lambda_eff_gev = (V_EW_GEV**2) / (DELTA_BPS_KEV * 1.0e-6)
     c_tun = (M_PLANCK_RED_GEV / V_EW_GEV) * np.exp(-16.0 * np.pi)
     v_self_kms = np.sqrt(8.0 * (DELTA_BENCH_KEV * 1.0e-6) / M_DM_GEV) * C_KM_S
+    mu_dm_self_gev = 0.5 * M_DM_GEV
+    sigma_self_over_m_cm2_g = (
+        ((G_F**2) * (mu_dm_self_gev**2) / np.pi) * (HBAR_C_GEV_CM**2) / (M_DM_GEV * GEV_TO_GRAM)
+    )
     mu_12_gev_inv = 4.0e-7
     tau_gamma_s = HBAR_GEV_S / ((mu_12_gev_inv**2) * ((DELTA_BENCH_KEV * 1.0e-6) ** 3) / np.pi)
 
@@ -239,77 +249,88 @@ def run_dm_direct_detection_audit():
     print(f"    BPS Splitting (M_P_bar e^-16pi):{DELTA_BPS_KEV:.2f} keV (Eqs. 82, 225: {DELTA_BENCH_KEV:.1f} keV)")
     print(f"    Dirac Z^0 Single-Neutron sigma0:{SIGMA_N0_CM2:.3e} cm^2 (Eqs. 86, 165: 7.43e-39 cm^2)")
     print(f"    Dim-5 Higgs Portal Scale:       Lambda_eff = {lambda_eff_gev:.2e} GeV | c_tun = {c_tun:.2e} (App. L.4)")
-    print(f"    Self-Scattering Threshold:      v_rel >= {v_self_kms:.1f} km/s (Eq. 11: 508.3 km/s; closed in dwarfs)")
+    print(f"    Self-Scattering Gate (Eq. 11):  v_rel >= {v_self_kms:.1f} km/s | sigma/M = {sigma_self_over_m_cm2_g:.2e} cm^2/g")
     print(f"    Excited Decay (Psi2->Psi1+gam): tau_gamma = {tau_gamma_s:.2f} s => v*tau ~ {500.0*tau_gamma_s:.0f} km >> 1.5 m TPC")
     print("-" * 80)
 
-    # 2. Nuclear Form-Factor, Kinematic Pinch & High-Energy Sideband Audit on Mean Xenon (A = 131.293)
-    A_xe_mean = 131.293
-    M_xe_mean = nuclear_mass_gev(A_xe_mean, 54)
+    # 2. Nuclear Form-Factor, Kinematic Pinch & Sideband Geometry (Separate Mean Atomic Mass vs. Nucleon Count)
+    A_xe_amu_mean = sum(m_amu * ab for _, m_amu, ab in XENON_ISOTOPES)  # 131.2928 u (IUPAC atomic weight)
+    A_xe_num_mean = sum(A_num * ab for A_num, _, ab in XENON_ISOTOPES)  # 131.3879 (mean nucleon count)
+    A_xe_paper_ref = 131.3                                              # Sec. 6.7.4 rounded reference (Z=54, N=77.3)
+    M_xe_mean = nuclear_mass_gev(A_xe_amu_mean, 54)
     mu_xe = (M_DM_GEV * M_xe_mean) / (M_DM_GEV + M_xe_mean)
-    QW2_mZ = weak_nuclear_charge_sq(54, A_xe_mean - 54, SIN2_THETA_W_MZ)
-    QW2_lowQ = weak_nuclear_charge_sq(54, A_xe_mean - 54, SIN2_THETA_W_LOWQ)
-    F2_248 = float(helm_form_factor_sq(248.0, A_xe_mean, M_xe_mean))
-    F2_350 = float(helm_form_factor_sq(350.0, A_xe_mean, M_xe_mean))
+
+    QW2_mZ = weak_nuclear_charge_sq(54, A_xe_paper_ref - 54, SIN2_THETA_W_MZ)
+    QW2_lowQ = weak_nuclear_charge_sq(54, A_xe_paper_ref - 54, SIN2_THETA_W_LOWQ)
+    F2_248 = float(helm_form_factor_sq(248.0, A_xe_paper_ref, M_xe_mean))
+    F2_350 = float(helm_form_factor_sq(350.0, A_xe_paper_ref, M_xe_mean))
     vmin_248 = float(vmin_inelastic_km_s(248.0, M_xe_mean))
 
     ER_opt_keV = (mu_xe / M_xe_mean) * DELTA_BENCH_KEV
     vmin_opt_kms = float(vmin_inelastic_km_s(ER_opt_keV, M_xe_mean))
 
-    c_xe = 1.23 * (A_xe_mean ** (1.0 / 3.0)) - 0.60
+    c_xe = 1.23 * (A_xe_paper_ref ** (1.0 / 3.0)) - 0.60
     R1_xe = np.sqrt(c_xe**2 + (7.0 / 3.0) * (np.pi**2) * (0.52**2) - 5.0 * (0.90**2))
     q_248_fm_inv = (np.sqrt(2.0 * M_xe_mean * 248.0e-6) * 1.0e3) / HBAR_C_MEV_FM
     q_node2_GeV = (7.7252518 / R1_xe) * HBAR_C_MEV_FM * 1.0e-3
     ER_node2_keV = ((q_node2_GeV**2) / (2.0 * M_xe_mean)) * 1.0e6
 
     print("[2. Xenon Form-Factor Pinch & [270, 450] keV Sideband Geometry]")
-    print(f"    Xenon Nuclear Mass / Reduced:   M_Xe = {M_xe_mean:.2f} GeV, mu_Xe = {mu_xe:.2f} GeV")
-    print(f"    Helm Radius R_1:                {R1_xe:.3f} fm (q*R_1 at 248 keV = {q_248_fm_inv * R1_xe:.3f})")
+    print(f"    Natural Xe (<m>={A_xe_amu_mean:.3f} u, <A>={A_xe_num_mean:.2f}): M_Xe = {M_xe_mean:.2f} GeV, mu_Xe = {mu_xe:.2f} GeV")
+    print(f"    Helm Radius R_1 (A=131.3):      {R1_xe:.3f} fm (q*R_1 at 248 keV = {q_248_fm_inv * R1_xe:.3f})")
     print(f"    F_Helm^2(248 keV):              {F2_248:.3e} (Paper: 1.58e-4)")
-    print(f"    Coherent Product Q_W^2 * F^2:   {QW2_mZ * F2_248:.2f} - {QW2_lowQ * F2_248:.2f} (Paper: 0.84 - 0.88)")
+    print(f"    Coherent Product Q_W^2 * F^2:   {QW2_mZ * F2_248:.3f} - {QW2_lowQ * F2_248:.3f} (Paper: 0.84 - 0.88)")
     print(f"    2nd Helm Diffraction Zero:      E_R = {ER_node2_keV:.1f} keV (Paper: 278.5 keV)")
     print(f"    Required v_min(248 keV):        {vmin_248:.1f} km/s (Paper: ~777 km/s)")
-    print(f"    Global Kinematic Optimum:       E_R,opt = {ER_opt_keV:.1f} keV, min(v_min) = {vmin_opt_kms:.1f} km/s (Sec. 6.7.4)")
+    print(f"    Global Kinematic Optimum:       E_R,opt = {ER_opt_keV:.1f} keV, min(v_min) = {vmin_opt_kms:.1f} km/s")
     print(f"    3rd Helm Lobe Rebound (350 keV):F_Helm^2(350 keV) = {F2_350:.2e} (Paper: 1.73e-4)")
     print("-" * 80)
 
     # 3. Gaia DR3 Escape-Speed Integration (2.84 tonne-yr) Across WIMP ROI & High-Energy Sideband
-    ER_grid = np.linspace(150.0, 450.0, 1501)
-    dE = ER_grid[1] - ER_grid[0]
+    # Convolve on a wide padded grid [50, 550] keV (>4 sigma beyond [150, 450]) with zero padding
+    # so boundary reflection never distorts the plotted edges at 150 keV or 450 keV.
+    ER_calc = np.linspace(50.0, 550.0, 2501)
+    dE = ER_calc[1] - ER_calc[0]
     lz_exposure_tyr = 2.84
 
-    mask_roi = (ER_grid >= 175.0) & (ER_grid <= 270.0)
-    mask_sideband = (ER_grid >= 270.0) & (ER_grid <= 450.0)
-
-    # Gaia DR3 local escape-speed band (v_esc ~ 526.8-530 km/s at v_0 = 238 km/s, rho_DM = 0.30-0.40 GeV/cm^3)
-    dR_low = xenon_natural_differential_rate(
-        ER_grid, v_0=238.0, v_esc=526.8, rho_DM_GeV_cm3=0.30,
+    dR_low_full = xenon_natural_differential_rate(
+        ER_calc, v_0=238.0, v_esc=526.8, rho_DM_GeV_cm3=0.30,
         sin2_tw=SIN2_THETA_W_MZ, nr_efficiency=0.82, shell_model_floor=0.0,
     )
-    dR_high = xenon_natural_differential_rate(
-        ER_grid, v_0=238.0, v_esc=530.0, rho_DM_GeV_cm3=0.40,
+    dR_high_full = xenon_natural_differential_rate(
+        ER_calc, v_0=238.0, v_esc=530.0, rho_DM_GeV_cm3=0.40,
         sin2_tw=SIN2_THETA_W_LOWQ, nr_efficiency=0.85, shell_model_floor=0.0,
     )
 
     sigma_bins = 23.0 / dE
-    dR_low_smeared = gaussian_filter1d(dR_low, sigma=sigma_bins)
-    dR_high_smeared = gaussian_filter1d(dR_high, sigma=sigma_bins)
+    dR_low_sm_full = gaussian_filter1d(dR_low_full, sigma=sigma_bins, mode="constant", cval=0.0)
+    dR_high_sm_full = gaussian_filter1d(dR_high_full, sigma=sigma_bins, mode="constant", cval=0.0)
+
+    mask_plot = (ER_calc >= 150.0) & (ER_calc <= 450.0)
+    ER_grid = ER_calc[mask_plot]
+    dR_low, dR_high = dR_low_full[mask_plot], dR_high_full[mask_plot]
+    dR_low_smeared, dR_high_smeared = dR_low_sm_full[mask_plot], dR_high_sm_full[mask_plot]
+
+    mask_roi = (ER_grid >= 175.0) & (ER_grid <= 270.0)
+    mask_sideband = (ER_grid >= 270.0) & (ER_grid <= 450.0)
+    mask_full_le270 = ER_calc <= 270.0
 
     N_roi_low = lz_exposure_tyr * trapezoid(dR_low_smeared[mask_roi], ER_grid[mask_roi])
     N_roi_high = lz_exposure_tyr * trapezoid(dR_high_smeared[mask_roi], ER_grid[mask_roi])
+    N_le270_low = lz_exposure_tyr * trapezoid(dR_low_sm_full[mask_full_le270], ER_calc[mask_full_le270])
+    N_le270_high = lz_exposure_tyr * trapezoid(dR_high_sm_full[mask_full_le270], ER_calc[mask_full_le270])
 
-    N_raw_roi_hi = lz_exposure_tyr * trapezoid(dR_high[mask_roi], ER_grid[mask_roi])
-    N_raw_sb_hi = lz_exposure_tyr * trapezoid(dR_high[mask_sideband], ER_grid[mask_sideband])
-    sideband_ratio = N_raw_sb_hi / N_raw_roi_hi
+    sb_ratio_hi = trapezoid(dR_high[mask_sideband], ER_grid[mask_sideband]) / trapezoid(dR_high[mask_roi], ER_grid[mask_roi])
+    sb_ratio_lo = trapezoid(dR_low[mask_sideband], ER_grid[mask_sideband]) / trapezoid(dR_low[mask_roi], ER_grid[mask_roi])
 
     days_yr = np.linspace(0.0, 365.25, 73, endpoint=False)
     v_E_yr = earth_galactic_speed_km_s(days_yr, v_0=238.0)
     v_E_june16 = earth_galactic_speed_km_s(167.0, v_0=238.0)
 
-    print("[3. LUX-ZEPLIN Gaia DR3 ROI (E_R <= 270 keV) & High-Energy Sideband (2.84 t-yr)]")
+    print("[3. LUX-ZEPLIN Gaia DR3 ROI (E_R in [175, 270] keV) & Sideband (2.84 t-yr)]")
     print(f"    Gaia DR3 Lab v_max Band (530):  {530.0 + np.min(v_E_yr):.1f} - {530.0 + np.max(v_E_yr):.1f} km/s (June 16: {530.0 + v_E_june16:.1f} km/s)")
-    print(f"    Predicted LZ WIMP-ROI Yield:    {N_roi_low:.2f} - {N_roi_high:.2f} events (Paper Sec. 6.7.4 & 10.3: 1.3 - 3.2 events)")
-    print(f"    Unattenuated [270,450] Sideband:{sideband_ratio:.2f}x WIMP-ROI raw rate (Paper Sec. 6.7.4: ~3x; [Ref. 72])")
+    print(f"    Predicted LZ WIMP-ROI Yield:    {N_roi_low:.2f} - {N_roi_high:.2f} events (Full E_R<=270 tail: {N_le270_low:.2f} - {N_le270_high:.2f})")
+    print(f"    Unattenuated [270,450] Sideband:{sb_ratio_hi:.2f}x - {sb_ratio_lo:.2f}x WIMP-ROI raw rate (Paper Sec. 6.7.4: ~3x)")
     print("-" * 80)
 
     # 4. Binary Falsification Test: Liquid Argon (40Ar, DarkSide-20k, 200 tonne-yr)
@@ -338,15 +359,30 @@ def run_dm_direct_detection_audit():
     # 5. 2HDM+a Symmetric Anti-Vacancy Depletion & IceCube Solar-Capture Safeguard
     m_a0_gev, y5_portal, sin_theta_a = 2070.0, 1.15, 0.30
     cos_theta_a = np.sqrt(1.0 - sin_theta_a**2)
-    beta_dm = np.sqrt(1.0 - 4.0 * (M_DM_GEV**2) / (m_a0_gev**2))
-    gamma_a0_dm_gev = 4.0 * (((y5_portal * cos_theta_a) ** 2) / (8.0 * np.pi)) * m_a0_gev * beta_dm
+    g_eff_sq = (y5_portal * cos_theta_a) ** 2
+    dm_state_masses = [
+        M_DM_GEV,
+        M_DM_GEV + DELTA_BPS_KEV * 1.0e-6,
+        M_DM_GEV + DELTA_M_EW_GEV,
+        M_DM_GEV + DELTA_M_EW_GEV,
+    ]
+    gamma_a0_dm_split = sum(
+        (g_eff_sq / (8.0 * np.pi)) * m_a0_gev * np.sqrt(1.0 - 4.0 * (m_i**2) / (m_a0_gev**2))
+        for m_i in dm_state_masses
+    )
+    gamma_a0_dm_deg = 4.0 * (g_eff_sq / (8.0 * np.pi)) * m_a0_gev * np.sqrt(
+        1.0 - 4.0 * (M_DM_GEV**2) / (m_a0_gev**2)
+    )
 
     M_fe = nuclear_mass_gev(55.934937, 26)
     mu_fe = (M_DM_GEV * M_fe) / (M_DM_GEV + M_fe)
     v_thresh_fe_km_s = C_KM_S * np.sqrt((2.0 * DELTA_BENCH_KEV * 1.0e-6) / mu_fe)
 
     print("[5. 2HDM+a Symmetric Depletion & IceCube Solar-Capture Safeguard (Ref. 74)]")
-    print(f"    2HDM+a Resonance Width (2.07 T):Gamma(a_0 -> DM DM_bar) = {gamma_a0_dm_gev:.1f} GeV (Paper: ~99 GeV)")
+    print(
+        f"    2HDM+a Width (2.07 TeV):        Gamma(a_0 -> DM DM_bar) = {gamma_a0_dm_split:.1f} GeV "
+        f"(deg: {gamma_a0_dm_deg:.1f} GeV; Paper: ~99 GeV)"
+    )
     print(f"    Solar 56Fe Capture Threshold:   {v_thresh_fe_km_s:.1f} km/s (< v_esc,solar_core ~ 1385 km/s)")
     print("    Discrete Z_4^vac & P_M = -1:    m_Maj === 0, n_Psi1_bar/n_Psi1 << 10^-11 => Solar <sigma*v> = 0")
     print("=" * 80)
@@ -411,7 +447,9 @@ def run_dm_direct_detection_audit():
     for fname in ("Figure_DM_Xenon_vs_Argon.png", "Figure_DM_Xenon_vs_Argon.pdf"):
         plt.savefig(fname, dpi=300, bbox_inches="tight")
     print("Saved publication plot to 'Figure_DM_Xenon_vs_Argon.png' and 'Figure_DM_Xenon_vs_Argon.pdf'.")
-    plt.show()
+    if "agg" not in plt.get_backend().lower():
+        plt.show()
+    plt.close(fig)
 
 
 if __name__ == "__main__":
