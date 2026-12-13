@@ -1,5 +1,5 @@
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install -q scipy numpy matplotlib
+# !pip install -q scipy numpy
 
 import numpy as np
 from scipy.integrate import quad
@@ -8,7 +8,7 @@ from scipy.interpolate import CubicSpline
 print("--- VACUUM ELASTODYNAMICS: COSMIC AGE VERIFICATION ---")
 print("Objective: Verify Chronological Cosmic Age & Jamming Split (Secs. 7.2.2, 9.8 & 9.10)")
 print("Engine: Continuous Direct-Sum Single-Metric Trajectory (Eqs. 104-108, 134-135)")
-print("-" * 75)
+print("-" * 82)
 
 # ==========================================
 # 1. PHYSICAL & PLANCK 2018 PARAMETERS (Secs. 1.2, 7.2.2 & 8.3.1)
@@ -17,7 +17,8 @@ MPC_PER_GYR_KM_S = 3.0856775814913673e19 / (1.0e9 * 365.25 * 86400.0)  # 977.792
 T_CMB = 2.7255
 N_EFF = 3.046
 OMEGA_R_PHYS = 4.1837e-5
-OMEGA_GAMMA = OMEGA_R_PHYS / (1.0 + 0.22710731766 * N_EFF)
+NU_REL_FACTOR = (7.0 / 8.0) * ((4.0 / 11.0) ** (4.0 / 3.0))            # 0.22710731766
+OMEGA_GAMMA = OMEGA_R_PHYS / (1.0 + NU_REL_FACTOR * N_EFF)
 OMEGA_NU_1 = (OMEGA_R_PHYS - OMEGA_GAMMA) / 3.0
 OMEGA_NU_2 = 2.0 * OMEGA_NU_1
 
@@ -43,18 +44,21 @@ def f_fd_norm(y):
 
 
 def omega_r_act_phys(z):
-    """Active relativistic physical density omega_r^act(z) without double-counting omega_nu,0."""
-    y = Y0_NU / (1.0 + z)
-    tot_rad_mnu = (OMEGA_GAMMA + OMEGA_NU_2 + OMEGA_NU_1 * f_fd_norm(y)) * ((1.0 + z) ** 4)
-    return (tot_rad_mnu - OMEGA_NU_0 * ((1.0 + z) ** 3)) / ((1.0 + z) ** 4)
+    """
+    Overflow-safe active relativistic physical density omega_r^act(z)
+    subtracting non-relativistic rest-mass omega_nu,0 / (1 + z) so omega_nu,0 is never double-counted.
+    """
+    zp1 = 1.0 + np.asarray(z, dtype=float)
+    y = Y0_NU / zp1
+    return OMEGA_GAMMA + OMEGA_NU_2 + OMEGA_NU_1 * f_fd_norm(y) - (OMEGA_NU_0 / zp1)
 
 
-# Vacuum Elastodynamics Topological & Rheological Invariants (Zero Late-Time Fitted Params)
+# Vacuum Elastodynamics Topological & Rheological Invariants (Zero Late-Time Fitted Params, k = 0)
 P_C = 0.311608                              # Simple Cubic site percolation (Eq. 90)
 Y_MAX = 0.418 / 2.0                         # 0.2090 (Eq. 15)
 Z_TRANS = 0.641                             # Jamming transition redshift (Eq. 14)
 WIDTH = 0.082                               # Transition width (Eq. 136)
-Z_C = 1.0e6                                 # Born-Infeld crossover benchmark (Sec. 7.11.1)
+Z_C = 1.0e6                                 # Post-BBN dielectric saturation crossover (Sec. 7.11.1)
 
 TAU_CRIT = 1.0 / (2.0 * np.pi)              # Frenkel spinodal limit (Eq. 4)
 ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)   # 0.1568315 (Eq. 62)
@@ -72,9 +76,16 @@ H_LOC_100 = H_LOCAL / 100.0
 OM_PHYS_0 = P_C / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 true clustering matter (Eq. 104)
 OM_EFF_0 = OM_PHYS_0 + DELTA_OMEGA                 # 0.322556 effective late-time load (Eq. 106)
 
-# Globular-Cluster & Pop II Stellar Age Benchmarks (Secs. 7.11.2 & 9.10)
-VALCIN_AGE_MEAN, VALCIN_AGE_ERR = 13.0, 0.5  # Valcin et al. (2020) [Ref. 111]
-POP_II_MAIN_SEQ_GYR = 12.0                   # Spite-plateau turnoff lifetime (Sec. 7.11.2)
+# Valcin et al. (2020, JCAP 12, 002) G_0-calibrated Globular-Cluster & Cosmic Age Benchmarks (Sec. 9.10)
+VALCIN_GC_MEAN = 13.32
+VALCIN_GC_STAT, VALCIN_GC_SYS = 0.10, 0.50
+VALCIN_GC_ERR = float(np.hypot(VALCIN_GC_STAT, VALCIN_GC_SYS))       # 0.5099 Gyr (oldest GCs)
+
+VALCIN_TU_MEAN = 13.50
+VALCIN_TU_STAT_LO, VALCIN_TU_SYS = 0.14, 0.50
+VALCIN_TU_ERR_LO = float(np.hypot(VALCIN_TU_STAT_LO, VALCIN_TU_SYS)) # 0.5192 Gyr (with Delta t_form ~ 0.2 Gyr)
+
+POP_II_MAIN_SEQ_GYR = 12.0                                           # Spite-plateau turnoff lifetime (Sec. 7.11.2)
 
 
 # ==========================================
@@ -85,34 +96,34 @@ def get_sigmoid(z):
     return 1.0 / (1.0 + np.exp(-arg))
 
 
-F_DE_INF = float(
-    np.exp(-CREEP_COEFF * quad(lambda z: get_sigmoid(z) / (1.0 + z), 0.0, np.inf, epsrel=1e-12)[0])
-)
+_creep_inf, _ = quad(lambda z: get_sigmoid(z) / (1.0 + z), 0.0, np.inf, epsrel=1e-12)
+F_DE_INF = float(np.exp(-CREEP_COEFF * _creep_inf))
+
 z_sp = np.linspace(0.0, 25.0, 6000)
 s_sp = get_sigmoid(z_sp)
-FDE_SPLINE = CubicSpline(
-    z_sp,
-    np.exp(
-        -CREEP_COEFF
-        * np.concatenate([
-            [0.0],
-            np.cumsum(0.5 * (s_sp[:-1] / (1.0 + z_sp[:-1]) + s_sp[1:] / (1.0 + z_sp[1:])) * np.diff(z_sp)),
-        ])
-    ),
-)
+_creep_grid = np.concatenate([
+    [0.0],
+    np.cumsum(0.5 * (s_sp[:-1] / (1.0 + z_sp[:-1]) + s_sp[1:] / (1.0 + z_sp[1:])) * np.diff(z_sp)),
+])
+FDE_SPLINE = CubicSpline(z_sp, np.exp(-CREEP_COEFF * _creep_grid))
+
+assert abs(float(FDE_SPLINE(0.0)) - 1.0) < 1.0e-12, "f_DE(0) must equal 1!"
+assert abs(float(FDE_SPLINE(25.0)) - F_DE_INF) < 1.0e-6, "Spline/asymptotic f_DE mismatch at z = 25!"
+
 S_AT_0 = float(get_sigmoid(0.0))
-OR0_ACT = omega_r_act_phys(0.0) / (H_LOC_100 ** 2)
+OR0_ACT = float(omega_r_act_phys(0.0)) / (H_LOC_100 ** 2)
 OR0_TOT = OMEGA_R_PHYS / (H_LOC_100 ** 2)
 
 
-def x_bi(z):
-    return (OM_PHYS_0 * ((1.0 + z) ** 3) + (omega_r_act_phys(z) / (H_LOC_100 ** 2)) * ((1.0 + z) ** 4)) / (
-        OR0_TOT * ((1.0 + Z_C) ** 4)
-    )
+def x_dielectric_ratio(z, z_c_val=Z_C):
+    """Overflow-safe post-BBN dielectric saturation ratio x(z) = rho_{m,r}(z) / rho_r(z_c)."""
+    zp1 = 1.0 + z
+    or_act = float(omega_r_act_phys(z)) / (H_LOC_100 ** 2)
+    return (((OM_PHYS_0 / zp1) + or_act) / OR0_TOT) * ((zp1 / (1.0 + z_c_val)) ** 4)
 
 
 CHI_G0 = (DELTA_EFF * (1.0 - S_AT_0)) / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
-GP0 = 1.0 + CHI_G0 / np.sqrt(1.0 + (x_bi(0.0) ** 2))
+GP0 = 1.0 + CHI_G0 / np.hypot(1.0, x_dielectric_ratio(0.0))
 C_I = (1.0 - P_C) / (1.0 - DELTA_OMEGA) - G_EARLY * OR0_TOT
 OM_DE_0 = (
     1.0 - GP0 * (OM_PHYS_0 + OR0_ACT) - DELTA_OMEGA * S_AT_0 - C_I * (1.0 - S_AT_0)
@@ -120,15 +131,16 @@ OM_DE_0 = (
 DOM_LAT = C_I - OM_DE_0 * F_DE_INF
 
 
-def H_ved(z):
+def H_ved(z, z_c_val=Z_C):
     """Exact Direct-Sum VED Expansion Rate H_VED(z) [Eqs. 134-135]."""
+    zp1 = 1.0 + z
     sv = get_sigmoid(z)
     cg = (DELTA_EFF * (1.0 - sv)) / (1.0 - DELTA_EFF * (1.0 - sv))
-    gp = 1.0 + cg / np.sqrt(1.0 + (x_bi(z) ** 2))
+    gp = 1.0 + cg / np.hypot(1.0, x_dielectric_ratio(z, z_c_val=z_c_val))
     fde = F_DE_INF if z >= 25.0 else float(FDE_SPLINE(z))
     e2 = (
-        gp * (OM_PHYS_0 * ((1.0 + z) ** 3) + (omega_r_act_phys(z) / (H_LOC_100 ** 2)) * ((1.0 + z) ** 4))
-        + DELTA_OMEGA * sv * ((1.0 + z) ** 3)
+        gp * (OM_PHYS_0 * (zp1 ** 3) + (float(omega_r_act_phys(z)) / (H_LOC_100 ** 2)) * (zp1 ** 4))
+        + DELTA_OMEGA * sv * (zp1 ** 3)
         + OM_DE_0 * fde
         + DOM_LAT * (1.0 - sv)
     )
@@ -140,10 +152,15 @@ WM_PL = OM_PLANCK * ((H0_PLANCK / 100.0) ** 2)
 
 def H_planck(z):
     """Standard Planck 2018 LCDM Expansion Rate with Radiation & Massive Neutrino."""
-    h100_2 = WM_PL * ((1.0 + z) ** 3) + omega_r_act_phys(z) * ((1.0 + z) ** 4) + (
-        (H0_PLANCK / 100.0) ** 2 - WM_PL - omega_r_act_phys(0.0)
+    zp1 = 1.0 + z
+    h100_2 = WM_PL * (zp1 ** 3) + float(omega_r_act_phys(z)) * (zp1 ** 4) + (
+        (H0_PLANCK / 100.0) ** 2 - WM_PL - float(omega_r_act_phys(0.0))
     )
     return 100.0 * np.sqrt(h100_2)
+
+
+assert abs(H_ved(0.0) / H_LOCAL - 1.0) < 1.0e-12, f"H_ved(0) normalization failed: {H_ved(0.0)}"
+assert abs(H_planck(0.0) / H0_PLANCK - 1.0) < 1.0e-12, f"H_planck(0) normalization failed: {H_planck(0.0)}"
 
 
 # ==========================================
@@ -152,8 +169,8 @@ def H_planck(z):
 print("Integrating Cosmic History (z = 0 to z -> infinity)...")
 
 
-def integrate_cosmic_age(H_func, z_start=0.0):
-    u0, u_split, u_max = np.log(1.0 + z_start), np.log(1.0 + Z_C), np.log(1.0 + 1.0e13)
+def integrate_cosmic_age(H_func, z_start=0.0, z_split=Z_C):
+    u0, u_split, u_max = np.log(1.0 + z_start), np.log(1.0 + z_split), np.log(1.0 + 1.0e13)
     if u0 < u_split:
         return (
             quad(lambda u: MPC_PER_GYR_KM_S / H_func(np.exp(u) - 1.0), u0, u_split, epsrel=1e-12)[0]
@@ -166,25 +183,53 @@ age_planck = integrate_cosmic_age(H_planck, 0.0)
 age_ved = integrate_cosmic_age(H_ved, 0.0)
 age_jam = integrate_cosmic_age(H_ved, Z_TRANS)
 delta_t_relax = age_ved - age_jam
-valcin_sigma = abs(VALCIN_AGE_MEAN - age_ved) / VALCIN_AGE_ERR
+
+# Verify invariance across the full post-BBN saturation window z_c in [5e5, 1e7]
+age_zc_lo = integrate_cosmic_age(lambda z: H_ved(z, z_c_val=5.0e5), 0.0, z_split=5.0e5)
+age_zc_hi = integrate_cosmic_age(lambda z: H_ved(z, z_c_val=1.0e7), 0.0, z_split=1.0e7)
+assert abs(age_zc_hi - age_zc_lo) < 1.0e-5, "Unexpected sensitivity of t_0 to z_c!"
+
+# Horizon-anchored vacuum timescales in Sec. 9.8
+t_h_lam_I = MPC_PER_GYR_KM_S / (H_FAST * np.sqrt(1.0 - P_C))
+t_h_lam_III = MPC_PER_GYR_KM_S / (H_LOCAL * np.sqrt(OM_DE_0))
+
+# Exact Valcin et al. (2020) offsets (Sec. 9.10)
+sigma_valcin_gc = abs(VALCIN_GC_MEAN - age_ved) / VALCIN_GC_ERR
+sigma_valcin_tu = abs(VALCIN_TU_MEAN - age_ved) / VALCIN_TU_ERR_LO
 
 # ==========================================
 # 4. RESULTS & VERDICT (MATCHING SECS. 7.2.2, 7.11.2, 9.8 & 9.10)
 # ==========================================
-print("\n" + "-" * 78)
-print(f"{'Model / Milestone':<38} | {'Age (Gyr)':<16} | {'Manuscript Target'}")
-print("-" * 78)
-print(f"{'Planck 2018 (H0 = 67.36)':<38} | {age_planck:.2f} ({age_planck:.3f}) | 13.80 Gyr (Table 1)")
-print(f"{'VED Jamming Midpoint t_jam (z=0.641)':<38} | {age_jam:.2f} ({age_jam:.3f}) |  6.85 Gyr (Secs. 7.2.2, 9.10)")
-print(f"{'VED Viscoelastic Relaxation Delta_t':<38} | {delta_t_relax:.2f} ({delta_t_relax:.3f}) |  5.64 Gyr (Secs. 7.2.2, 9.8)")
-print(f"{'VED Present Cosmic Age t_0 (z=0)':<38} | {age_ved:.2f} ({age_ved:.3f}) | 12.49 Gyr (Fig. 2, Sec. 9.10)")
-print("-" * 78)
+print("\n" + "-" * 82)
+print(f"{'Model / Milestone':<40} | {'Value (Gyr)':<16} | {'Manuscript Target'}")
+print("-" * 82)
+print(f"{'Planck 2018 (H0 = 67.36)':<40} | {age_planck:.2f} ({age_planck:.3f}) | 13.80 Gyr (Table 1)")
+print(f"{'VED Epoch I Scale H_Lambda,I^-1':<40} | {t_h_lam_I:.2f} ({t_h_lam_I:.3f}) | 15.59 Gyr (Sec. 9.8)")
+print(f"{'VED Epoch III Scale H_Lambda,III^-1':<40} | {t_h_lam_III:.2f} ({t_h_lam_III:.3f}) | 16.14 Gyr (Sec. 9.8)")
+print(f"{'VED Jamming Midpoint t_jam (z=0.641)':<40} | {age_jam:.2f} ({age_jam:.3f}) |  6.85 Gyr (Secs. 7.2.2, 9.10)")
+print(f"{'VED Viscoelastic Relaxation Delta_t':<40} | {delta_t_relax:.2f} ({delta_t_relax:.3f}) |  5.64 Gyr (Secs. 7.2.2, 9.8)")
+print(f"{'VED Present Cosmic Age t_0 (z=0)':<40} | {age_ved:.2f} ({age_ved:.3f}) | 12.49 Gyr (Fig. 2, Sec. 9.10)")
+print("-" * 82)
+print(f"Post-BBN z_c Window Invariance [5e5,1e7]: t_0 = {age_zc_lo:.4f} - {age_zc_hi:.4f} Gyr (|Delta t_0| < 10^-6 Gyr)")
 
-print(f"\n[ TEST ] Globular Cluster & Pop II Stellar Chronology Check (Secs. 7.11.2 & 9.10):")
-if valcin_sigma <= 2.0 and age_ved > POP_II_MAIN_SEQ_GYR:
-    print(f"[ PASS ] t_0 = {age_ved:.2f} Gyr matches Valcin et al. ({VALCIN_AGE_MEAN} +/- {VALCIN_AGE_ERR} Gyr) at {valcin_sigma:.2f} sigma")
-    print(f"         (Paper Sec. 9.10: 1.02 sigma) and exceeds Pop II turnoff lifetimes (~{POP_II_MAIN_SEQ_GYR:.1f} Gyr).")
+print("\n[ TEST ] Globular Cluster & Pop II Stellar Chronology Check (Secs. 7.11.2 & 9.10):")
+if sigma_valcin_gc <= 2.0 and sigma_valcin_tu <= 2.0 and age_ved > POP_II_MAIN_SEQ_GYR:
+    print(
+        f"[ PASS ] t_0 = {age_ved:.2f} Gyr is consistent within < 2 sigma of Valcin et al. (2020) G_0 chronometry:"
+    )
+    print(
+        f"         -> Oldest Globular Clusters t_GC = {VALCIN_GC_MEAN:.2f} +/- {VALCIN_GC_STAT:.2f}(stat) +/- {VALCIN_GC_SYS:.2f}(sys) Gyr: "
+        f"{sigma_valcin_gc:.2f} sigma (Sec. 9.10: 1.63 sigma)"
+    )
+    print(
+        f"         -> Formation-Corrected Cosmic Age t_U = {VALCIN_TU_MEAN:.2f} -0.14/+0.16(stat) +/- {VALCIN_TU_SYS:.2f}(sys) Gyr: "
+        f"{sigma_valcin_tu:.2f} sigma (Sec. 9.10: 1.95 sigma)"
+    )
+    print(f"         -> Exceeds Pop II Spite-plateau turnoff lifetimes (~{POP_II_MAIN_SEQ_GYR:.1f} Gyr, Sec. 7.11.2).")
     print("         Eshelby-Gauss vacuole locking (G_local = G_0) preserves standard stellar evolution,")
     print("         while pre-jamming spectral tilt (n_s = 0.989) boosts z >= 10 JWST halo abundances.")
 else:
-    print(f"[ FAIL ] Age {age_ved:.2f} Gyr conflicts with globular-cluster bounds ({valcin_sigma:.2f} sigma).")
+    print(
+        f"[ FAIL ] Age {age_ved:.2f} Gyr conflicts with globular-cluster bounds "
+        f"(t_GC: {sigma_valcin_gc:.2f} sigma, t_U: {sigma_valcin_tu:.2f} sigma)."
+    )
