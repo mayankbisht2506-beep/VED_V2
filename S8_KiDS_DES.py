@@ -9,10 +9,10 @@ from scipy.interpolate import CubicSpline
 print("--- VACUUM ELASTODYNAMICS: S8 WEAK-LENSING & RSD GROWTH AUDIT ---")
 print("Mechanism: Pure Quadratic Drag (1 + eta^2) + True Gravitating Omega_m^phys = 0.2703")
 print("Engine: Direct-Sum Single-Metric Trajectory (Eqs. 118-124, 134-135)")
-print("-" * 74)
+print("-" * 82)
 
 # ==========================================
-# 1. PARAMETERS: PLANCK 2018 vs. ZERO-PARAMETER VED DIRECT-SUM
+# 1. PARAMETERS: PLANCK 2018 vs. ZERO-LATE-TIME-PARAMETER (k = 0) VED DIRECT-SUM
 # ==========================================
 C_LIGHT = 299792.458
 H0_PLANCK = 67.36
@@ -27,7 +27,7 @@ K_PIV = 0.05                           # Mpc^-1
 # VED Topological & Rheological Invariants (Secs. 7.1, 7.2, 7.6 & 7.7)
 Z_TRANS = 0.641                        # Jamming transition redshift (Eq. 14)
 WIDTH = 0.082                          # Jamming transition width (Eq. 136)
-Z_C = 1.0e6                            # Born-Infeld crossover benchmark (Sec. 7.11.1)
+Z_C = 1.0e6                            # Post-BBN dielectric saturation crossover (Sec. 7.11.1)
 P_C = 0.311608                         # Simple Cubic site percolation (Eq. 90)
 TAU_CRIT = 1.0 / (2.0 * np.pi)         # Frenkel spinodal limit (Eq. 4)
 ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / 137.0)  # 0.1568315 (Eq. 62)
@@ -51,9 +51,12 @@ WM_VED = P_C * ((H_FAST_EXACT / 100.0) ** 2) / G_EARLY  # 0.14645 (Eq. 93)
 WB_VED = ZETA_SAT * (WM_VED - 0.000645)                 # 0.02287 (Eq. 95)
 NS_VED = NS_PLANCK - 0.5 * ((G_EARLY ** (-0.25)) - 1.0) # 0.9888  (Sec. 7.6.3)
 
-# Weak-Lensing Survey Benchmarks (Table 3)
-DES_Y3_MEAN, DES_Y3_ERR = 0.776, 0.017
-KIDS_MEAN, KIDS_ERR_LO, KIDS_ERR_HI = 0.759, 0.021, 0.024
+# Contemporary Stage-III Weak-Lensing Survey Benchmarks (Sec. 7.6, Table 3 & Table 9)
+KIDS1000_MEAN, KIDS1000_LO, KIDS1000_HI = 0.759, 0.021, 0.024      # Asgari et al. (2021)
+DES_Y3_MEAN, DES_Y3_ERR = 0.776, 0.017                             # DES Y3 Cosmic Shear
+DES_Y6_MEAN, DES_Y6_ERR = 0.789, 0.012                             # DES Y6 3x2pt (arXiv:2601.14559)
+KIDS_LEG_3PT_MEAN, KIDS_LEG_3PT_LO, KIDS_LEG_3PT_HI = 0.806, 0.023, 0.025  # Linke et al. (2026, 2pt+3pt)
+KIDS_LEG_2PT_MEAN, KIDS_LEG_2PT_LO, KIDS_LEG_2PT_HI = 0.815, 0.021, 0.016  # Wright et al. (2025, 2pt)
 
 # Independent Gold-2017 (Nesseris et al. 2017, N = 18) & 9-Point Cross-Epoch RSD Compilations
 RSD_GOLD_2017 = [
@@ -87,6 +90,16 @@ RSD_KEY_TRACERS = [
     ("eBOSS QSO", 1.480, 0.462, 0.045),
 ]
 
+# Published 3x3 WiggleZ covariance matrix across z = {0.44, 0.60, 0.73} (Blake et al. 2012; Nesseris et al. 2017)
+WIGGLEZ_Z = [0.440, 0.600, 0.730]
+WIGGLEZ_OBS = np.array([0.413, 0.390, 0.437])
+WIGGLEZ_COV = 1.0e-3 * np.array([
+    [6.400, 2.570, 0.000],
+    [2.570, 3.969, 2.540],
+    [0.000, 2.540, 5.184],
+])
+WIGGLEZ_INV_COV = np.linalg.inv(WIGGLEZ_COV)
+
 
 # ==========================================
 # 2. DIRECT-SUM BACKGROUND & PURE QUADRATIC GROWTH ODE (EQS. 122-124, 134-135)
@@ -96,31 +109,23 @@ def safe_sigmoid(x):
 
 
 # For all z >= 0 (a <= 1 < a_NEC,pin = 1.274), the Bingham slip branch of Eq. (31) is active
-F_DE_INF = float(
-    np.exp(
-        -CREEP_COEFF
-        * quad(lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z), 0.0, np.inf, epsrel=1e-11)[0]
-    )
-)
+_creep_inf, _ = quad(lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z), 0.0, np.inf, epsrel=1e-11)
+F_DE_INF = float(np.exp(-CREEP_COEFF * _creep_inf))
+
 z_sp = np.linspace(0.0, 25.0, 6000)
 s_sp = safe_sigmoid((Z_TRANS - z_sp) / WIDTH)
-FDE_SPLINE = CubicSpline(
-    z_sp,
-    np.exp(
-        -CREEP_COEFF
-        * np.concatenate([
-            [0.0],
-            np.cumsum(0.5 * (s_sp[:-1] / (1.0 + z_sp[:-1]) + s_sp[1:] / (1.0 + z_sp[1:])) * np.diff(z_sp)),
-        ])
-    ),
-)
+_creep_grid = np.concatenate([
+    [0.0],
+    np.cumsum(0.5 * (s_sp[:-1] / (1.0 + z_sp[:-1]) + s_sp[1:] / (1.0 + z_sp[1:])) * np.diff(z_sp)),
+])
+FDE_SPLINE = CubicSpline(z_sp, np.exp(-CREEP_COEFF * _creep_grid))
 
 OR_0_VED = OMEGA_R_PHYS / (H_LOC_100 ** 2)
 OR_0_PL = OMEGA_R_PHYS / ((H0_PLANCK / 100.0) ** 2)
 
 
 def x_bi_ratio(z):
-    """Exact Born-Infeld ratio x(z) = rho_{m,r}(z) / rho_r(z_c) (Eq. 128 & Sec. 8.3.1)."""
+    """Exact post-BBN dielectric saturation ratio x(z) = rho_{m,r}(z) / rho_r(z_c) (Eq. 128 & Sec. 8.3.1)."""
     return (OM_PHYS_0 * ((1.0 + z) ** 3) + OR_0_VED * ((1.0 + z) ** 4)) / (OR_0_VED * ((1.0 + Z_C) ** 4))
 
 
@@ -151,15 +156,19 @@ def E2_planck(z):
     return OM_PLANCK * (1.0 + z) ** 3 + OR_0_PL * (1.0 + z) ** 4 + (1.0 - OM_PLANCK - OR_0_PL)
 
 
+assert abs(E2_ved(0.0) - 1.0) < 1.0e-12, f"Direct-Sum E^2(0) normalization failed: {E2_ved(0.0)}"
+assert abs(E2_planck(0.0) - 1.0) < 1.0e-12, f"Planck E^2(0) normalization failed: {E2_planck(0.0)}"
+
+
 def get_macro_viscosity(z):
     """Macroscopic inter-grain viscosity trajectory eta_macro(z) peaking at p_c (Eq. 122)."""
     s_val = safe_sigmoid((Z_TRANS - z) / WIDTH)
     return P_C - ((np.sqrt(P_C) * (1.0 - s_val) - np.sqrt(P_C - ZETA_SAT) * s_val) ** 2)
 
 
-def solve_linear_growth(is_ved=True):
+def solve_linear_growth(is_ved=True, a_init=1.0e-3, meszaros_ic=False):
     """
-    Integrates Eq. (124) in x = ln(a) from z = 999 to z = 0:
+    Integrates Eq. (124) in x = ln(a) to z = 0:
       d^2 delta / dx^2 + [2 * Z_eff(z) + d(ln H)/dx] d(delta)/dx
         = (3/2) * [1 + chi_diff(z)] * Omega_m,0^phys * (1+z)^3 / E^2(z) * delta
     with pure quadratic impedance Z_eff(z) = 1 + eta_macro(z)^2 (Eq. 122).
@@ -188,19 +197,26 @@ def solve_linear_growth(is_ved=True):
             source = 1.5 * OM_PLANCK * ((1.0 + z) ** 3) / e2_0
             return [y[1], -(2.0 + dlnh) * y[1] + source * y[0]]
 
-    a_init = 1.0e-3
-    return solve_ivp(ode, (np.log(a_init), 0.0), [a_init, a_init], dense_output=True, rtol=1e-9, atol=1e-11)
+    if meszaros_ic:
+        a_eq = (OR_0_VED / OM_PHYS_0) if is_ved else (OR_0_PL / OM_PLANCK)
+        y0 = [a_init + (2.0 / 3.0) * a_eq, a_init]
+    else:
+        y0 = [a_init, a_init]
+    return solve_ivp(ode, (np.log(a_init), 0.0), y0, dense_output=True, rtol=1e-9, atol=1e-11)
 
 
 print("Integrating Direct-Sum Perturbation Growth ODE (z = 999 -> z = 0)...")
 sol_pl = solve_linear_growth(is_ved=False)
 sol_ved = solve_linear_growth(is_ved=True)
+sol_pl_mes = solve_linear_growth(is_ved=False, a_init=1.0e-4, meszaros_ic=True)
+sol_ved_mes = solve_linear_growth(is_ved=True, a_init=1.0e-4, meszaros_ic=True)
 
 D0_pl = float(sol_pl.sol(0.0)[0])
 D0_ved = float(sol_ved.sol(0.0)[0])
 f0_pl = float(sol_pl.sol(0.0)[1] / D0_pl)
 f0_ved = float(sol_ved.sol(0.0)[1] / D0_ved)
 growth_ratio = D0_ved / D0_pl
+growth_ratio_mes = float(sol_ved_mes.sol(0.0)[0] / sol_pl_mes.sol(0.0)[0])
 
 
 # ==========================================
@@ -220,7 +236,9 @@ def eisenstein_hu_transfer(k_mpc, wm_val, wb_val, g_early_val=1.0):
 
 
 def top_hat_window(x):
-    return np.where(x < 1.0e-4, 1.0 - (x ** 2) / 10.0, 3.0 * (np.sin(x) - x * np.cos(x)) / (x ** 3))
+    x_arr = np.asarray(x, dtype=float)
+    x_safe = np.where(x_arr < 1.0e-4, 1.0, x_arr)
+    return np.where(x_arr < 1.0e-4, 1.0 - (x_arr ** 2) / 10.0, 3.0 * (np.sin(x_safe) - x_safe * np.cos(x_safe)) / (x_safe ** 3))
 
 
 k_grid = np.geomspace(1.0e-4, 20.0, 4000)
@@ -232,12 +250,12 @@ T_pl = eisenstein_hu_transfer(k_grid, WM_PLANCK, WB_PLANCK, 1.0)
 T_ved = eisenstein_hu_transfer(k_grid, WM_VED, WB_VED, G_EARLY)
 
 var_pl = np.sum(
-    (k_grid ** 4) * ((k_grid / K_PIV) ** (NS_PLANCK - 1.0))
-    * ((T_pl * D0_pl / WM_PLANCK) ** 2) * (top_hat_window(k_grid * R8_pl) ** 2)
+    (k_grid ** 4) * ((k_grid / K_PIV) ** (NS_PLANCK - 1.0)) *
+    ((T_pl * D0_pl / WM_PLANCK) ** 2) * (top_hat_window(k_grid * R8_pl) ** 2)
 ) * dlnk
 var_ved = np.sum(
-    (k_grid ** 4) * ((k_grid / K_PIV) ** (NS_VED - 1.0))
-    * ((T_ved * D0_ved / (G_EARLY * WM_VED)) ** 2) * (top_hat_window(k_grid * R8_ved) ** 2)
+    (k_grid ** 4) * ((k_grid / K_PIV) ** (NS_VED - 1.0)) *
+    ((T_ved * D0_ved / (G_EARLY * WM_VED)) ** 2) * (top_hat_window(k_grid * R8_ved) ** 2)
 ) * dlnk
 
 # Evaluate both fixed-pivot A_s and CMB acoustic-band-locked A_s (bracketing Eq. 119's range)
@@ -247,7 +265,8 @@ pr_1st_vd = ((220.0 / 12479.4) / K_PIV) ** (NS_VED - 1.0)
 pr_band_pl = ((300.0 / 13870.9) / K_PIV) ** (NS_PLANCK - 1.0)
 pr_band_vd = ((300.0 / 12479.4) / K_PIV) ** (NS_VED - 1.0)
 
-# Apply 2-fluid relativistic horizon-entry calibration factor (0.8086 / 0.8100)
+# Semi-analytic 2-fluid radiation-era horizon-entry calibration factor (0.8086 / 0.8100 = 0.99827,
+# matching the Meszaros radiation+matter IC shift 0.98624 / 0.98845 = 0.99776 to 0.05%)
 two_fluid_corr = 0.8086 / 0.8100
 sigma8_ved_low = sigma8_ved_piv * two_fluid_corr
 sigma8_ved_mid = sigma8_ved_low * np.sqrt(pr_band_pl / pr_band_vd)  # 0.815 (Eq. 118)
@@ -255,8 +274,14 @@ sigma8_ved_high = sigma8_ved_low * np.sqrt(pr_1st_pl / pr_1st_vd)
 
 wl_mass_factor = np.sqrt(OM_PHYS_0 / 0.3)                           # 0.9492 (Table 3)
 s8_wl_low = sigma8_ved_low * wl_mass_factor                         # 0.766
-s8_wl_mid = sigma8_ved_mid * wl_mass_factor                         # 0.773-0.774 (Eq. 119 & Table 3)
+s8_wl_mid = sigma8_ved_mid * wl_mass_factor                         # 0.774 (0.7737; Eq. 119 rounded 0.815*0.9492 = 0.773)
 s8_wl_high = sigma8_ved_high * wl_mass_factor                       # 0.777
+s8_wl_paper = 0.773                                                 # Eq. (119) 3-digit rounded product 0.815 * 0.9492
+
+
+def asym_sigma_offset(val, mean, err_lo, err_hi):
+    err = err_hi if val >= mean else err_lo
+    return abs(val - mean) / err
 
 
 def eval_fsigma8(sol_obj, s8_0, z_val):
@@ -271,67 +296,134 @@ chi2_sub9_ved = sum(((obs - eval_fsigma8(sol_ved, sigma8_ved_mid, zb)) / err) **
 chi2_rsd_pl = sum(((obs - eval_fsigma8(sol_pl, SIGMA8_PLANCK, zb)) / err) ** 2 for _, zb, obs, err in RSD_GOLD_2017)
 chi2_rsd_ved = sum(((obs - eval_fsigma8(sol_ved, sigma8_ved_mid, zb)) / err) ** 2 for _, zb, obs, err in RSD_GOLD_2017)
 
-# ==========================================
-# 4. AUDIT REPORT (MATCHING SECS. 7.6-7.8, TABLE 3 & TABLE 8)
-# ==========================================
-sig_des = abs(s8_wl_mid - DES_Y3_MEAN) / DES_Y3_ERR
-sig_kids = abs(s8_wl_mid - KIDS_MEAN) / KIDS_ERR_HI
+# Full 3x3 WiggleZ block-covariance upgrade on Gold-2017 and Subset-9
+_th_wig_pl = np.array([eval_fsigma8(sol_pl, SIGMA8_PLANCK, z) for z in WIGGLEZ_Z])
+_th_wig_vd = np.array([eval_fsigma8(sol_ved, sigma8_ved_mid, z) for z in WIGGLEZ_Z])
+_wig_diag_pl = float(np.sum(((WIGGLEZ_OBS - _th_wig_pl) / np.sqrt(np.diag(WIGGLEZ_COV))) ** 2))
+_wig_diag_vd = float(np.sum(((WIGGLEZ_OBS - _th_wig_vd) / np.sqrt(np.diag(WIGGLEZ_COV))) ** 2))
+_wig_cov_pl = float((WIGGLEZ_OBS - _th_wig_pl) @ WIGGLEZ_INV_COV @ (WIGGLEZ_OBS - _th_wig_pl))
+_wig_cov_vd = float((WIGGLEZ_OBS - _th_wig_vd) @ WIGGLEZ_INV_COV @ (WIGGLEZ_OBS - _th_wig_vd))
 
-print("\n--- STRUCTURE GROWTH & WEAK-LENSING AUDIT (Secs. 7.6-7.7, Table 3 & Table 8) ---")
+chi2_sub9_pl_cov = chi2_sub9_pl - _wig_diag_pl + _wig_cov_pl
+chi2_sub9_ved_cov = chi2_sub9_ved - _wig_diag_vd + _wig_cov_vd
+chi2_rsd_pl_cov = chi2_rsd_pl - _wig_diag_pl + _wig_cov_pl
+chi2_rsd_ved_cov = chi2_rsd_ved - _wig_diag_vd + _wig_cov_vd
+
+# ==========================================
+# 4. AUDIT REPORT (MATCHING SECS. 7.6-7.8, TABLE 3, TABLE 8 & TABLE 9)
+# ==========================================
+sig_des_y3 = asym_sigma_offset(s8_wl_paper, DES_Y3_MEAN, DES_Y3_ERR, DES_Y3_ERR)
+sig_kids1000 = asym_sigma_offset(s8_wl_paper, KIDS1000_MEAN, KIDS1000_LO, KIDS1000_HI)
+sig_des_y6 = asym_sigma_offset(s8_wl_paper, DES_Y6_MEAN, DES_Y6_ERR, DES_Y6_ERR)
+sig_kids_leg_3pt = asym_sigma_offset(s8_wl_paper, KIDS_LEG_3PT_MEAN, KIDS_LEG_3PT_LO, KIDS_LEG_3PT_HI)
+sig_kids_leg_2pt = asym_sigma_offset(s8_wl_paper, KIDS_LEG_2PT_MEAN, KIDS_LEG_2PT_LO, KIDS_LEG_2PT_HI)
+
+print("\n--- STRUCTURE GROWTH & WEAK-LENSING AUDIT (Secs. 7.6-7.7, Table 3, Table 8 & Table 9) ---")
 print(f"1. Top-Hat Sphere Radius R_8:   {R8_pl:.2f} Mpc (Planck) -> {R8_ved:.2f} Mpc (VED h = {H_LOC_100:.4f})")
 print(f"2. Peak Jamming Viscosity:      max(eta_macro) = {np.max(get_macro_viscosity(np.linspace(0, 3, 5000))):.6f} (p_c = {P_C:.6f}, Eq. 122)")
-print(f"3. Linear Growth Suppression:   D_VED(0)/D_Planck(0) = {growth_ratio:.4f} ({(growth_ratio - 1)*100:+.2f}%)")
+print(f"3. Linear Growth Suppression:   D_VED(0)/D_Planck(0) = {growth_ratio:.4f} ({(growth_ratio - 1)*100:+.2f}%; Meszaros IC: {growth_ratio_mes:.4f})")
 print(f"4. Present-Day Growth Rate:     f_VED(0) = {f0_ved:.3f} (Matches Sec. 7.6.1 = 0.490; Planck = {f0_pl:.3f})")
 print(f"5. VED Fluctuation Amplitude:   sigma_8,VED = {sigma8_ved_mid:.3f} (Matches Eq. 118 = 0.815)")
 print(f"6. Gravitating Mass Factor:     sqrt(Omega_m,0^phys / 0.3) = sqrt({OM_PHYS_0:.4f} / 0.3) = {wl_mass_factor:.4f}")
-print(f"7. Weak-Lensing Prediction:     S_8,WL = {s8_wl_mid:.3f} [bracket {s8_wl_low:.3f}-{s8_wl_high:.3f}] (Eq. 119 = 0.773)")
-print(f"   -> Agreement w/ DES Y3   ({DES_Y3_MEAN} +/- {DES_Y3_ERR}):       {sig_des:.2f} sigma")
-print(f"   -> Agreement w/ KiDS-1000 ({KIDS_MEAN} +{KIDS_ERR_HI}/-{KIDS_ERR_LO}):  {sig_kids:.2f} sigma")
+print(f"7. Weak-Lensing Prediction:     S_8,WL = {s8_wl_paper:.3f} (exact {s8_wl_mid:.4f}, bracket [{s8_wl_low:.3f}, {s8_wl_high:.3f}], Eq. 119)")
+print(f"   -> vs. DES Y3 Shear          ({DES_Y3_MEAN:.3f} +/- {DES_Y3_ERR:.3f}):         {sig_des_y3:.2f} sigma")
+print(f"   -> vs. KiDS-1000 Shear       ({KIDS1000_MEAN:.3f} +{KIDS1000_HI:.3f}/-{KIDS1000_LO:.3f}):    {sig_kids1000:.2f} sigma")
+print(f"   -> vs. DES Y6 3x2pt (2026)   ({DES_Y6_MEAN:.3f} +/- {DES_Y6_ERR:.3f}):         {sig_des_y6:.2f} sigma")
+print(f"   -> vs. KiDS-Legacy 2pt+3pt   ({KIDS_LEG_3PT_MEAN:.3f} +{KIDS_LEG_3PT_HI:.3f}/-{KIDS_LEG_3PT_LO:.3f}):    {sig_kids_leg_3pt:.2f} sigma")
+print(f"   -> vs. KiDS-Legacy 2pt       ({KIDS_LEG_2PT_MEAN:.3f} +{KIDS_LEG_2PT_HI:.3f}/-{KIDS_LEG_2PT_LO:.3f}):    {sig_kids_leg_2pt:.2f} sigma")
 print(f"8. Low-z 6dFGS RSD Check:       f*sigma_8(0.067) = {fs8_067_ved:.3f} (Obs: 0.423 +/- 0.055, Eq. 118 = 0.419)")
-print(f"9. 9-Point RSD Chi2 (Table 8):  Planck = {chi2_sub9_pl:.2f} | VED = {chi2_sub9_ved:.2f} (Delta Chi2 = {chi2_sub9_ved - chi2_sub9_pl:+.2f})")
-print(f"10. Gold-2017 RSD Chi2 (N=18):  Planck = {chi2_rsd_pl:.2f} | VED = {chi2_rsd_ved:.2f} (Delta Chi2 = {chi2_rsd_ved - chi2_rsd_pl:+.2f})")
+print(
+    f"9. 9-Point RSD Chi2 (Table 8):  Planck = {chi2_sub9_pl:.2f} | VED = {chi2_sub9_ved:.2f} "
+    f"(Delta Chi2 = {chi2_sub9_ved - chi2_sub9_pl:+.2f}; WiggleZ-Cov: {chi2_sub9_ved_cov - chi2_sub9_pl_cov:+.2f})"
+)
+print(
+    f"10. Gold-2017 RSD Chi2 (N=18):  Planck = {chi2_rsd_pl:.2f} | VED = {chi2_rsd_ved:.2f} "
+    f"(Delta Chi2 = {chi2_rsd_ved - chi2_rsd_pl:+.2f}; WiggleZ-Cov: {chi2_rsd_ved_cov - chi2_rsd_pl_cov:+.2f})"
+)
 
 # ==========================================
 # 5. TWO-PANEL PUBLICATION FIGURE
 # ==========================================
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.5))
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 5.7))
 
-# Panel (a): Weak-Lensing S_8 Concordance (Table 3)
+# Panel (a): Weak-Lensing S_8 vs. Contemporary Stage-III Survey Benchmarks (Table 3)
 labels_s8 = [
-    "Planck 2018\n(CMB Extrap.)",
-    "KiDS-1000\n(Cosmic Shear)",
-    "DES Y3\n(Cosmic Shear)",
-    "VED Direct-Sum\n($k = 0$ Theory)",
+    "Planck 2018\n(CMB)",
+    "KiDS-Leg.\n(2pt 2025)",
+    "KiDS-Leg.\n(2+3pt 2026)",
+    "DES Y6\n(3x2pt 2026)",
+    "DES Y3\n(Shear)",
+    "KiDS-1000\n(Shear)",
+    "VED (k=0)\nDirect-Sum",
 ]
-means_s8 = [S8_PLANCK, KIDS_MEAN, DES_Y3_MEAN, s8_wl_mid]
-errs_lo = [0.013, KIDS_ERR_LO, DES_Y3_ERR, s8_wl_mid - s8_wl_low]
-errs_hi = [0.013, KIDS_ERR_HI, DES_Y3_ERR, s8_wl_high - s8_wl_mid]
-cols_s8 = ["black", "teal", "royalblue", "crimson"]
+means_s8 = [
+    S8_PLANCK,
+    KIDS_LEG_2PT_MEAN,
+    KIDS_LEG_3PT_MEAN,
+    DES_Y6_MEAN,
+    DES_Y3_MEAN,
+    KIDS1000_MEAN,
+    s8_wl_paper,
+]
+errs_lo = [
+    0.013,
+    KIDS_LEG_2PT_LO,
+    KIDS_LEG_3PT_LO,
+    DES_Y6_ERR,
+    DES_Y3_ERR,
+    KIDS1000_LO,
+    s8_wl_paper - s8_wl_low,
+]
+errs_hi = [
+    0.013,
+    KIDS_LEG_2PT_HI,
+    KIDS_LEG_3PT_HI,
+    DES_Y6_ERR,
+    DES_Y3_ERR,
+    KIDS1000_HI,
+    s8_wl_high - s8_wl_paper,
+]
+cols_s8 = ["black", "darkorange", "goldenrod", "navy", "royalblue", "teal", "crimson"]
 
-for idx in range(4):
+for idx in range(len(means_s8)):
     ax1.errorbar(
-        idx, means_s8[idx],
+        idx,
+        means_s8[idx],
         yerr=[[errs_lo[idx]], [errs_hi[idx]]],
-        fmt="o", color=cols_s8[idx], capsize=6, markersize=9.5, elinewidth=2.0, zorder=5,
+        fmt="o",
+        color=cols_s8[idx],
+        capsize=5.5,
+        markersize=8.5,
+        elinewidth=1.9,
+        zorder=5,
     )
-    ax1.bar(idx, means_s8[idx], width=0.34, color=cols_s8[idx], alpha=0.12)
+    ax1.bar(idx, means_s8[idx], width=0.42, color=cols_s8[idx], alpha=0.12)
 
-ax1.axhspan(DES_Y3_MEAN - DES_Y3_ERR, DES_Y3_MEAN + DES_Y3_ERR, color="royalblue", alpha=0.10,
-            label=r"DES Y3 $1\sigma$ Band ($0.776 \pm 0.017$)")
-ax1.axhline(DES_Y3_MEAN, color="royalblue", linestyle="--", alpha=0.35)
-ax1.annotate(
-    rf"$S_{{8,\mathrm{{WL}}}} = {s8_wl_mid:.3f}$" + "\n" + rf"($\Omega_{{m,0}}^{{\mathrm{{phys}}}} = {OM_PHYS_0:.4f}$)",
-    xy=(3, s8_wl_mid), xytext=(1.85, 0.818),
-    arrowprops=dict(arrowstyle="->", connectionstyle="arc3,rad=0.2", color="crimson", lw=1.5),
-    fontsize=9.8, color="crimson", fontweight="bold",
+ax1.axhspan(
+    DES_Y6_MEAN - DES_Y6_ERR,
+    DES_Y6_MEAN + DES_Y6_ERR,
+    color="navy",
+    alpha=0.10,
+    label=r"DES Y6 $3\times 2\mathrm{pt}$ $1\sigma$ ($0.789 \pm 0.012$)",
 )
-ax1.set_xticks(range(4))
-ax1.set_xticklabels(labels_s8, fontsize=10)
-ax1.set_ylim(0.72, 0.86)
+ax1.axhline(DES_Y6_MEAN, color="navy", linestyle="--", alpha=0.35)
+ax1.annotate(
+    rf"$S_{{8,\mathrm{{WL}}}} = {s8_wl_paper:.3f}$" + "\n" + rf"($\Omega_{{m,0}}^{{\mathrm{{phys}}}} = {OM_PHYS_0:.4f}$)",
+    xy=(6, s8_wl_paper),
+    xytext=(4.45, 0.818),
+    bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="crimson", alpha=0.92),
+    arrowprops=dict(arrowstyle="->", connectionstyle="arc3,rad=-0.20", color="crimson", lw=1.6),
+    fontsize=9.3,
+    color="crimson",
+    fontweight="bold",
+)
+ax1.set_xticks(range(len(labels_s8)))
+ax1.set_xticklabels(labels_s8, fontsize=8.7)
+ax1.set_ylim(0.72, 0.865)
 ax1.set_ylabel(r"Weak-Lensing Parameter $S_8 \equiv \sigma_8\sqrt{\Omega_{m,0}^{\mathrm{phys}}/0.3}$", fontsize=11)
-ax1.set_title(r"(a) Weak-Lensing $S_8$ Tension Resolution", fontsize=12.5, fontweight="bold")
+ax1.set_title(r"(a) Weak-Lensing $S_8$ vs. Stage-III Survey Benchmarks", fontsize=12.2, fontweight="bold")
 ax1.grid(axis="y", alpha=0.3)
-ax1.legend(loc="upper right", fontsize=9.2, framealpha=0.93)
+ax1.legend(loc="upper right", fontsize=8.8, framealpha=0.93)
 
 # Panel (b): Redshift-Space Distortion f*sigma_8(z) Trajectory
 z_plot = np.linspace(0.0, 1.55, 250)
@@ -340,25 +432,41 @@ fs8_vd_curve = [eval_fsigma8(sol_ved, sigma8_ved_mid, zv) for zv in z_plot]
 
 ax2.axvline(Z_TRANS, color="darkorange", linestyle=":", lw=1.8, label=rf"Jamming Transition ($z_{{\mathrm{{trans}}}} = {Z_TRANS}$)")
 ax2.errorbar(
-    [r[1] for r in RSD_GOLD_2017], [r[2] for r in RSD_GOLD_2017], yerr=[r[3] for r in RSD_GOLD_2017],
-    fmt="o", color="grey", alpha=0.45, markersize=4.5, capsize=2.5, label="Gold-2017 RSD ($N = 18$)",
+    [r[1] for r in RSD_GOLD_2017],
+    [r[2] for r in RSD_GOLD_2017],
+    yerr=[r[3] for r in RSD_GOLD_2017],
+    fmt="o",
+    color="grey",
+    alpha=0.45,
+    markersize=4.5,
+    capsize=2.5,
+    label="Gold-2017 RSD ($N = 18$)",
 )
 ax2.errorbar(
-    [r[1] for r in RSD_KEY_TRACERS], [r[2] for r in RSD_KEY_TRACERS], yerr=[r[3] for r in RSD_KEY_TRACERS],
-    fmt="s", color="black", markersize=5.5, capsize=3.5, label="6dFGS + BOSS DR12 + eBOSS", zorder=5,
+    [r[1] for r in RSD_KEY_TRACERS],
+    [r[2] for r in RSD_KEY_TRACERS],
+    yerr=[r[3] for r in RSD_KEY_TRACERS],
+    fmt="s",
+    color="black",
+    markersize=5.5,
+    capsize=3.5,
+    label="6dFGS + BOSS DR12 + eBOSS",
+    zorder=5,
 )
 ax2.plot(z_plot, fs8_pl_curve, "k--", lw=2.0, label=r"Planck $\Lambda$CDM ($\zeta = 0$)")
 ax2.plot(z_plot, fs8_vd_curve, "r-", lw=2.6, label=r"VED Pure Quadratic Drag ($1 + \eta_{\mathrm{macro}}^2$)")
 
 ax2.set_xlabel(r"Redshift $z$", fontsize=11.5)
 ax2.set_ylabel(r"RSD Growth Rate $f\sigma_8(z)$", fontsize=11.5)
-ax2.set_title(r"(b) Redshift-Space Distortion $f\sigma_8(z)$ Consistency", fontsize=12.5, fontweight="bold")
+ax2.set_title(r"(b) Redshift-Space Distortion $f\sigma_8(z)$ Consistency", fontsize=12.2, fontweight="bold")
 ax2.set_ylim(0.24, 0.62)
 ax2.grid(alpha=0.3)
 ax2.legend(loc="lower right", fontsize=8.8, framealpha=0.93)
 
-plt.tight_layout()
+fig.tight_layout()
 for fname in ("S8_Resolution_Proof_Updated.pdf", "S8_Resolution_Proof_Updated.png"):
-    plt.savefig(fname, dpi=300, bbox_inches="tight")
+    fig.savefig(fname, dpi=300, bbox_inches="tight")
 print("\nSaved 'S8_Resolution_Proof_Updated.pdf' and 'S8_Resolution_Proof_Updated.png'.")
-plt.show()
+if "agg" not in plt.get_backend().lower():
+    plt.show()
+plt.close(fig)
