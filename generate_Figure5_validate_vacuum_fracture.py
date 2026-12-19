@@ -20,7 +20,7 @@ from scipy.special import voigt_profile
 
 print("--- VACUUM ELASTODYNAMICS: COLLIDER ELASTIC CONTROL AUDIT (SEC. 8.8.1) ---")
 print("Dataset: CMS Open Data Dimuon Sample (Zmumu.root, N = 2304 events)")
-print("Physics: Lorentz-Invariant Sub-TeV Elastic Control Below sqrt(s_hat) = 2*M_DM = 2.005 TeV")
+print("Physics: Lorentz-Invariant Sub-TeV Elastic Control Below sqrt(s_hat) = 2*M_DM = 2(8*hbar*omega_Coss^(1)) = 2.005 TeV")
 print("-" * 82)
 
 # ==========================================
@@ -49,12 +49,12 @@ print(f"Loaded N = {n_events} CMS dimuon events (mass span: {cms_mass_data.min()
 # ==========================================
 # 2. VED & STANDARD MODEL ELECTROWEAK CONSTANTS (SECS. 4.1.2, 4.4.3, 6.6 & 8.8.2)
 # ==========================================
-M_Z_PDG = 91.1876                 # PDG Z^0 pole mass (GeV, Sec. 6.1 & Sec. 8.8.1)
-GAMMA_Z_PDG = 2.4952              # PDG Z^0 total decay width (GeV)
-M_H_PHYS = 125.30                 # VED physical on-shell Higgs pole mass (GeV, Sec. 4.4.3, Eq. 58)
-Z_COORD_BCC = 8.0                 # Intra-grain two-layer BCC coordination (Sec. 4.1.2 & Sec. 6.6)
-M_DM_VED = Z_COORD_BCC * M_H_PHYS # 1002.4 GeV Dirac vacancy doublet mass (Sec. 6.6, Eq. 81)
-SQRT_S_PAIR = 2.0 * M_DM_VED      # 2004.8 GeV = 2.005 TeV Psi_1 Psi_1_bar threshold (Sec. 8.8.2)
+M_Z_PDG = 91.1876                         # PDG Z^0 pole mass (GeV, Sec. 6.1 & Sec. 8.8.1)
+GAMMA_Z_PDG = 2.4952                      # PDG Z^0 total decay width (GeV)
+HBAR_OMEGA_COSS_1 = 125.30                # Single-bridge Cosserat rotor quantum (GeV, Sec. 6.6; cf. Eq. 58, dM_0/dv = 0)
+Z_COORD_BCC = 8.0                         # Intra-grain two-layer BCC coordination Z_eff = 8 (Sec. 4.1.2 & Sec. 6.6)
+M_DM_VED = Z_COORD_BCC * HBAR_OMEGA_COSS_1  # 1002.4 GeV Dirac vacancy doublet mass M_0 (Sec. 6.6, Eq. 80)
+SQRT_S_PAIR = 2.0 * M_DM_VED              # 2004.8 GeV = 2.005 TeV Psi_1 Psi_1_bar threshold (Sec. 8.8.2)
 
 # ==========================================
 # 3. QUANTITATIVE Z^0 VOIGTIAN FIT (65-115 GeV AT 1 GeV RESOLUTION)
@@ -90,7 +90,7 @@ n_above_1tev = int(np.sum(cms_mass_data >= 1000.0))
 print(f"Reconstructed Z^0 Peak:       M_Z = {mz_fit:.2f} +/- {mz_err:.2f} GeV (PDG: {M_Z_PDG:.2f} GeV)")
 print(f"Detector Mass Resolution:     sigma_det = {sig_fit:.2f} GeV | Voigt Fit chi^2/dof = {chi2_z:.1f}/{dof_z} = {chi2_z / dof_z:.2f}")
 print(f"Anomalous Sub-TeV Thresholds: 0 (Events >= 1 TeV in control sample: {n_above_1tev})")
-print(f"Lorentz-Invariant Threshold:  sqrt(s_hat) >= 2 * M_DM = {SQRT_S_PAIR:.1f} GeV ({SQRT_S_PAIR / 1e3:.3f} TeV)")
+print(f"Lorentz-Invariant Threshold:  sqrt(s_hat) >= 2 * M_DM = 2(8*hbar*omega_Coss^(1)) = {SQRT_S_PAIR:.1f} GeV ({SQRT_S_PAIR / 1e3:.3f} TeV)")
 
 # ==========================================
 # 4. PUBLICATION FIGURE (SAVED TO EXACT SECTION 8.8.1 / FIGURE 5 FILENAME)
@@ -141,7 +141,8 @@ ax.text(
     SQRT_S_PAIR - 35.0, 110.0,
     r"Lorentz-Invariant $\Psi_1\bar{\Psi}_1$ Threshold"
     + "\n"
-    + rf"$\sqrt{{\hat{{s}}}} = 2M_{{\mathrm{{DM}}}} = 2(8M_H^{{\mathrm{{phys}}}}) \approx {SQRT_S_PAIR / 1e3:.3f}$ TeV",
+    + rf"$\sqrt{{\hat{{s}}}} = 2M_{{\mathrm{{DM}}}} = 2(8\,\hbar\omega_{{\mathrm{{Coss}}}}^{{(1)}})"
+    + rf" \approx {SQRT_S_PAIR / 1e3:.3f}$ TeV",
     color="crimson", fontsize=9.8, fontweight="bold", ha="right", va="top",
     bbox=dict(boxstyle="round,pad=0.35", fc="white", ec="crimson", alpha=0.94),
     zorder=7,
