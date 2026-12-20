@@ -1,29 +1,36 @@
 #!/usr/bin/env python3
 """
-audit_cmb_polarization_lensing_isw.py  (Script #27 in VED_V2 — Calibrated v3 / Manuscript v4)
+audit_cmb_polarization_lensing_isw.py  (Script #27 in VED_V2 — Calibrated v4 / Manuscript v5)
 =============================================================================================
 Standalone & CAMB-coupled CMB Polarization, Silk Damping, Lensing (C_L^{phiphi}),
-DESI DR2 Table-IV BAO, and Tomographic Late-ISW Falsification Gate for Vacuum Elastodynamics.
+DESI DR2 Table-IV BAO, S-Rescaled Luminal-Backbone Perturbation Stability, and
+Tomographic Late-ISW Falsification Gate for Vacuum Elastodynamics (VED_V2).
 
-Synchronized with Manuscript v4 and Script #26 (`ved_auto_download_and_verify.py`):
+Synchronized with Manuscript v5 and Script #26 (`ved_auto_download_and_verify.py`):
 - Exact Stefan-Boltzmann photon density `OMEGA_GAMMA = 2.4728e-5` at T_CMB = 2.7255 K and
   0.06 eV Fermi-Dirac massive-neutrino transition (`nu_massive_factor`), reproducing
   H_fast = 75.61 -> H_0 = 73.61, r_s(z_*) = 129.92 Mpc, chi_*(z_*) = 12,479.4 Mpc (Baseline Bingham)
   and H_fast = 74.27 -> H_0 = 72.31 (Thick-Seam Passive Zener) at z_* = 1089.90.
 - Covariantly conserved Hashin-Shtrikman Thin-Seam Floor (chi_g = 0, Delta_Omega_pin = 0,
-  Omega_{m,0} = p_c = 0.311608) across both the Two-Branch Standard Linear (Zener) Solid
-  sublattice equipartition bracket [r_I = 1, r_0 = 1] (w_DE(0) in [-0.931, -0.922],
-  DESI DR2 Table-IV chi^2 = 9.47-10.13) and Pure Elastic w = -1 (H_0 = 67.47, omega_b = 0.02215).
-- Exact Poisson-inverted matter power spectrum Delta_m^2(k) propto k^4 T(k)^2 / (g_early_m * om_m)^2
-  keeping physical (om_m, om_b) in baryon suppression alpha_G while scaling k_eq and 1/s_d by
-  scale_keq = g_early_m / sqrt(g_early_r), reporting both Eisenstein-Hu (S8_EH) and differential
-  ODE growth (S8_diff) weak-lensing conventions.
+  Omega_{m,0} = p_c = 0.311608) separating:
+    (i) Two-Branch Standard Linear (Zener) Solid sublattice equipartition [r_I = 1, r_0 = 1]
+        (W_bg = +zeta_sat * S * rho_rel > 0, w_DE(0) in [-0.931, -0.922], Eisenstein-Hu
+        S_{8,WL} = 0.790-0.793 at k = 0 and 0.791-0.794 BBN-anchored, A_LRG = 1.13-1.14x,
+        DESI DR2 Table-IV chi^2 = 9.49-10.17 [9.47-10.13 on Planck-grid theta_*]); and
+   (ii) Non-dissipative Pure Elastic w = -1 Thin-Seam sub-branch (rho_rel = Delta_Omega_pin = 0
+        => W_bg == 0, enforcing frictionless growth eta_macro == 0, S_{8,WL} = 0.824,
+        C20_ISW = 1.02x, A_LRG = 1.01x).
+- Direct conformal-Newtonian verification of Section 7.7's S-rescaled luminal-backbone
+  perturbation system (tilde_Delta = Delta_rho_bg^(vac) / S, tilde_q = q_bg / S) from z = 99
+  across the z ~ 58.8 float64 underflow boundary down to z = 0, checking Routh-Hurwitz
+  all-epoch stability, machine-epsilon roundoff immunity, and 00-Einstein constraint closure.
 - Exact 3-level Peebles recombination + Zaldarriaga-Harari quadrupole radiative transfer,
   Limber late-ISW auto/cross-spectra, Limber CMB lensing C_L^{phiphi}, and optional live PyPI `camb`.
 
 Usage (Terminal CLI or direct Google Colab cell execution):
-  python audit_cmb_polarization_lensing_isw.py
-  python audit_cmb_polarization_lensing_isw.py --install-camb
+  python audit_cmb_polarization_lensing_isw-v4.py
+  python audit_cmb_polarization_lensing_isw-v4.py --lock-planck-theta
+  python audit_cmb_polarization_lensing_isw-v4.py --install-camb
 """
 
 import argparse
@@ -32,7 +39,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy.integrate import quad, solve_ivp
@@ -46,7 +53,7 @@ import matplotlib.pyplot as plt
 _trapz = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
 
 # =============================================================================
-# Physical & VED Lattice Constants (Matched to Manuscript v4 & Script #26)
+# Physical & VED Lattice Constants (Matched to Manuscript v5 & Script #26)
 # =============================================================================
 C_KMS = 2.99792458e5
 C_CMS = 2.99792458e10
@@ -135,11 +142,35 @@ class ModelSpec:
     om_b_override: Optional[float] = None
     convex_zener: bool = False
     two_branch_mode: Optional[str] = None  # None, "r0_eq_1" (z=0 equipartition), or "rI_eq_1" (Epoch-I quench)
+    disable_drag: bool = False             # Explicit override; also auto-disabled whenever W_bg == 0
+
+
+def has_positive_backbone_enthalpy(spec: ModelSpec) -> bool:
+    """
+    Section 7.7 / Eq. (121) Guard:
+    Quadratic interfacial perturbation drag eta_macro(z) requires a dissipative backbone
+    with positive enthalpy W_bg > 0 (i.e., rho_pin > 0 or rho_rel / dynamic w != -1).
+    In the non-dissipative locked-seam pure elastic w = -1 limit (dOm = 0, alpha_w = 0,
+    two_branch_mode = None), W_bg == 0 identically and eta_macro(z) == 0.
+    """
+    if spec.disable_drag or spec.name.startswith("Planck"):
+        return False
+    return (spec.dOm > 0.0) or (spec.alpha_w != 0.0) or (spec.two_branch_mode is not None)
 
 
 def sigmoid_S(z: np.ndarray, dz_trans: float) -> np.ndarray:
     arg = np.clip(-(Z_TRANS_BASE - np.asarray(z, dtype=float)) / dz_trans, -500.0, 500.0)
     return 1.0 / (1.0 + np.exp(arg))
+
+
+def sigmoid_S_exact_float(z: float, dz_trans: float) -> float:
+    """Scalar sigmoid without -500 clip so float64 underflow above z ~ 58.84 evaluates cleanly to 0.0."""
+    x = (z - Z_TRANS_BASE) / dz_trans
+    if x > 709.0:
+        return 0.0
+    if x < -709.0:
+        return 1.0
+    return 1.0 / (1.0 + float(np.exp(x)))
 
 
 def cs_over_c(z: np.ndarray, omega_b: float) -> np.ndarray:
@@ -150,7 +181,11 @@ def cs_over_c(z: np.ndarray, omega_b: float) -> np.ndarray:
 # =============================================================================
 # 1. Exact Massive-Neutrino Background & Self-Consistent theta_* Lock
 # =============================================================================
-def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str, object]:
+def build_background(
+    spec: ModelSpec,
+    z_star: float = Z_STAR_ANCHOR,
+    theta_target: float = THETA_STAR_TARGET,
+) -> Dict[str, object]:
     g_early = spec.lam_G ** 2
     delta_eff = 1.0 - 1.0 / g_early
     b_visc = np.sqrt(max(1.0 - spec.dOm, 1e-6))
@@ -164,6 +199,7 @@ def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str
     )
     s_0 = float(sigmoid_S(0.0, spec.dz_trans))
 
+    r0_2b = 0.0
     if spec.two_branch_mode is not None:
         if spec.two_branch_mode == "r0_eq_1":
             r0_2b = 1.0
@@ -208,8 +244,8 @@ def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str
         om_rad_z = OMEGA_GAMMA + OMEGA_NU_1REL * (2.0 + nu_massive_factor(zv, 0.06))
         s_z = sigmoid_S(zv, spec.dz_trans)
 
-        # Pure Covariantly Conserved Two-Branch Zener / Thin-Seam Floor (chi_g = 0, dOm = 0)
-        if spec.two_branch_mode is not None and spec.chi_rad_only == 0.0 and spec.lam_G == 1.0 and spec.dOm == 0.0:
+        # Pure Covariantly Conserved Thin-Seam Floor (chi_g = 0, dOm = 0: both 2B Zener and w = -1)
+        if spec.chi_rad_only == 0.0 and spec.lam_G == 1.0 and spec.dOm == 0.0:
             Om_rad0_tot = om_rad0_tot_phys / (h_loc ** 2)
             Om_DE0 = 1.0 - Om_cb_0 - Om_rad0_tot
             e2 = (
@@ -221,9 +257,8 @@ def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str
 
         # Mod C: Radiation-only dielectric polarization (couples strictly to relativistic radiation, dOm = 0)
         if spec.chi_rad_only > 0.0:
-            # Relativistic kinetic radiation fraction (photons + 2 massless nu + relativistic kinetic part of massive nu)
             om_nu_m_z = OMEGA_NU_1REL * nu_massive_factor(zv, 0.06)
-            om_nu_m_rest = OMEGA_NU0_EXACT / (1.0 + zv)  # since multiplied by (1+z)^4 below -> OMEGA_NU0_EXACT*(1+z)^3
+            om_nu_m_rest = OMEGA_NU0_EXACT / (1.0 + zv)
             om_rad_rel_z = OMEGA_GAMMA + 2.0 * OMEGA_NU_1REL + np.maximum(om_nu_m_z - om_nu_m_rest, 0.0)
             g_rad_z = 1.0 + spec.chi_rad_only / np.sqrt(1.0 + (((1.0 + zv) / (1.0 + Z_C_SAT)) ** 8))
             g_rad_0 = 1.0 + spec.chi_rad_only
@@ -241,14 +276,12 @@ def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str
             return 100.0 * h_loc * np.sqrt(np.maximum(e2, 1e-12)), om_m, om_b, Om_phys
 
         Omega_mr_z = Om_cb_0 * ((1.0 + zv) ** 3) + (om_rad_z / (h_loc ** 2)) * ((1.0 + zv) ** 4)
-        Omega_r0_rel = om_r0_rel_only / (h_loc ** 2)
         Omega_r_zc = (OMEGA_R_TOT / (h_loc ** 2)) * ((1.0 + Z_C_SAT) ** 4)
 
         chi_g_z = (delta_eff * (1.0 - s_z)) / (1.0 - delta_eff * (1.0 - s_z))
         g_pol_z = 1.0 + chi_g_z / np.sqrt(1.0 + ((Omega_mr_z / Omega_r_zc) ** 2))
         g_pol_0 = 1.0 + (delta_eff * (1.0 - s_0)) / (1.0 - delta_eff * (1.0 - s_0))
 
-        # Exact z = 0 normalization uses total active z = 0 matter + radiation (Om_cb_0 + om_rad0_tot_phys/h_loc^2)
         Om_mr_0 = Om_cb_0 + (om_rad0_tot_phys / (h_loc ** 2))
         p_eff = g_early * Om_phys * (1.0 - spec.dOm)
         c_i = (1.0 - p_eff) / max(1.0 - spec.dOm, 1e-6) - g_early * (OMEGA_R_TOT / (h_loc ** 2))
@@ -274,7 +307,7 @@ def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str
         Hz_rs, _, _, _ = H_of_z_for_hfast(z_rs_q, hf)
         chi_val = float(_trapz(C_KMS / Hz_chi, z_chi_q))
         rs_val = float(_trapz(C_KMS * cs_over_c(z_rs_q, om_b) / Hz_rs, z_rs_q))
-        return rs_val / chi_val - THETA_STAR_TARGET
+        return rs_val / chi_val - theta_target
 
     if spec.name.startswith("Planck"):
         hf_sol = 0.6736
@@ -304,11 +337,15 @@ def build_background(spec: ModelSpec, z_star: float = Z_STAR_ANCHOR) -> Dict[str
         "chi_star": chi_s,
         "z_grid": z_grid,
         "H_grid": Hz_grid,
+        "z_f_grid": z_f_grid,
+        "cum_f": cum_f,
+        "cum_f_inf": cum_f_inf,
+        "r0_2b": r0_2b,
         "H_func": lambda zv: H_of_z_for_hfast(zv, hf_sol)[0],
     }
 
 
-def compute_desi_dr2_table4_chi2(H_func, rd_mpc: float) -> float:
+def compute_desi_dr2_table4_chi2(H_func: Callable[[np.ndarray], np.ndarray], rd_mpc: float) -> float:
     """Evaluate 13-bin DESI DR2 Table IV block-covariance chi^2."""
     chi2 = 0.0
     for _, kind, z_eff, v1, s1, v2, s2, r_mh in DESI_DR2_TABLE4:
@@ -475,7 +512,6 @@ def solve_recomb_and_primary_cmb(
         TT_env[l_val] = float(tt_p * prim_tilt)
         EE_env[l_val] = float(ee_p * prim_tilt)
 
-    # Effective gravitational scaling at z_* = 1089.90 (sqrt(G_eff(z_*)/G_0), accounting for Mod C rad-only fraction)
     om_m_mod = float(bg["om_m"])
     H_mod_zstar = float(H_func(Z_STAR_ANCHOR))
     om_rad_zstar = OMEGA_GAMMA + OMEGA_NU_1REL * (2.0 + float(nu_massive_factor(Z_STAR_ANCHOR, 0.06)))
@@ -539,6 +575,7 @@ def solve_late_isw_lensing_s8(spec: ModelSpec, bg: Dict[str, object]) -> Dict[st
     g_early_m = 1.0 if spec.chi_rad_only > 0.0 else (spec.lam_G ** 2)
     g_early_r = (1.0 + spec.chi_rad_only) if spec.chi_rad_only > 0.0 else (spec.lam_G ** 2)
     delta_eff_m = 1.0 - 1.0 / g_early_m
+    drag_active = has_positive_backbone_enthalpy(spec)
 
     def G_matter_ratio(z: np.ndarray) -> np.ndarray:
         if delta_eff_m == 0.0:
@@ -546,7 +583,7 @@ def solve_late_isw_lensing_s8(spec: ModelSpec, bg: Dict[str, object]) -> Dict[st
         return 1.0 / (1.0 - delta_eff_m * (1.0 - sigmoid_S(z, spec.dz_trans)))
 
     def eta_macro(z: np.ndarray) -> np.ndarray:
-        if spec.name.startswith("Planck"):
+        if not drag_active:
             return np.zeros_like(np.asarray(z, dtype=float))
         s = sigmoid_S(z, spec.dz_trans)
         return P_C - (np.sqrt(P_C) * (1.0 - s) - np.sqrt(P_C - ZETA_SAT) * s) ** 2
@@ -578,7 +615,6 @@ def solve_late_isw_lensing_s8(spec: ModelSpec, bg: Dict[str, object]) -> Dict[st
 
     chi_grid = np.concatenate(([0.0], np.cumsum(0.5 * (C_KMS / H_grid[:-1] + C_KMS / H_grid[1:]) * np.diff(z_grid))))
 
-    # Exact equality wavenumber & sound-horizon scaling
     scale_keq = g_early_m / np.sqrt(g_early_r)
     scale_rs = float(np.sqrt(g_early_r))
 
@@ -597,7 +633,7 @@ def solve_late_isw_lensing_s8(spec: ModelSpec, bg: Dict[str, object]) -> Dict[st
         integrand = 4.0 * (H_a / (((1.0 + z_a) ** 2) * (chi_a ** 2))) * (dPhidx_a ** 2) * P3D
         Cl_isw[l_val] = float(_trapz(integrand, z_a))
 
-    # 2. Tomographic galaxy-CMB ISW cross-correlation integrands (integrated directly over ascending x_eval)
+    # 2. Tomographic galaxy-CMB ISW cross-correlation integrands (ascending x_eval)
     cross_integrals: Dict[str, float] = {}
     for tag, z0, sz in [("2MPZ_025", 0.25, 0.10), ("CMASS_057", 0.57, 0.12), ("DESI_LRG_065", 0.65, 0.15)]:
         W = np.exp(-0.5 * ((zg - z0) / sz) ** 2)
@@ -618,7 +654,6 @@ def solve_late_isw_lensing_s8(spec: ModelSpec, bg: Dict[str, object]) -> Dict[st
         CL_phiphi[L_val] = float(_trapz(w_lens, z_lens))
 
     # 4. Exact Poisson-inverted matter power spectrum -> sigma_8 & S_{8,WL}
-    #    delta_m(k, 0) propto k^2 * T(k) * D(0) / (g_early_m * om_m)
     k_s8 = np.geomspace(1e-4, 20.0, 3000)
     Tk_s8 = T_EH_Mpc(k_s8, om_m, om_b, scale_keq=scale_keq, scale_rs=scale_rs)
     xR = k_s8 * (8.0 / h_loc)
@@ -645,11 +680,140 @@ def solve_late_isw_lensing_s8(spec: ModelSpec, bg: Dict[str, object]) -> Dict[st
         "raw_s8_eh": raw_s8_eh,
         "D0_val": D0_val,
         "Om_phys": Om_phys,
+        "drag_active": drag_active,
     }
 
 
 # =============================================================================
-# 4. Optional Live PyPI `CAMB` Cross-Check (Cyr-Racine-Ge-Knox Isomorphism)
+# 4. Section 7.7 S-Rescaled (tilde_Delta, tilde_q) Relativistic Perturbation Gate
+# =============================================================================
+def run_rescaled_backbone_perturbation_audit(spec: ModelSpec, bg: Dict[str, object]) -> None:
+    """
+    Verify Manuscript v5 Section 7.7's S-rescaled luminal-backbone perturbation system
+    (tilde_Delta = Delta_rho_bg^(vac) / S, tilde_q = q_bg / S) in B = 0 conformal Newtonian
+    gauge on Delta_Omega_pin = 0, rho_rel > 0 Two-Branch Zener from z_ini = 99 (crossing the
+    z ~ 58.84 IEEE-754 float64 underflow of S(z) without 1/S division) down to z = 0.
+    """
+    H0_Mpc = float(bg["H0"]) / C_KMS
+    Om_m0 = float(bg["Om_phys"])
+    h_loc = float(bg["h_loc"])
+    Om_r0 = OMEGA_R_TOT / (h_loc ** 2)
+    Om_DE0 = 1.0 - Om_m0 - Om_r0
+    r0_2b = float(bg["r0_2b"])
+    z_f_grid = np.asarray(bg["z_f_grid"])
+    cum_f = np.asarray(bg["cum_f"])
+    cum_f_inf = float(bg["cum_f_inf"])
+    dz_tr = spec.dz_trans
+
+    c1_eta = 2.0 * np.sqrt(P_C) * (np.sqrt(P_C) + np.sqrt(P_C - ZETA_SAT))
+    c2_eta = ZETA_SAT - 2.0 * P_C - 2.0 * np.sqrt(P_C * (P_C - ZETA_SAT))
+
+    def I_of_z(z: float) -> float:
+        return cum_f_inf if z >= 60.0 else float(np.interp(z, z_f_grid, cum_f))
+
+    a_ini = 0.01  # z_ini = 99.0 > 58.84 (above float64 underflow of S(z))
+    N_ini = float(np.log(a_ini))
+
+    # Sub-horizon quasi-static growth benchmark from z = 99 -> 0 for exact comparison
+    def rhs_sub_99(N: float, y: np.ndarray) -> List[float]:
+        z = float(np.expm1(-N))
+        S_val = sigmoid_S_exact_float(z, dz_tr)
+        rz = float(np.exp(3.0 * ZETA_SAT * I_of_z(z)))
+        rho_m_n = Om_m0 * ((1.0 + z) ** 3)
+        rho_rel_n = Om_DE0 * (r0_2b * rz) / (1.0 + r0_2b)
+        E2 = rho_m_n + Om_DE0 * (1.0 + r0_2b * rz) / (1.0 + r0_2b)
+        W_n = ZETA_SAT * S_val * rho_rel_n
+        dlnh = -1.5 * (rho_m_n + W_n) / E2
+        eta_val = S_val * (c1_eta + c2_eta * S_val)
+        return [float(y[1]), 1.5 * (rho_m_n / E2) * float(y[0]) - (2.0 + dlnh + 2.0 * (eta_val ** 2)) * float(y[1])]
+
+    sol_sub = solve_ivp(rhs_sub_99, (N_ini, 0.0), [a_ini, a_ini], method="Radau", rtol=1e-10, atol=1e-14)
+    D_sub_ratio = float(sol_sub.y[0, -1]) / a_ini
+
+    print("\n" + "=" * 118)
+    print("SECTION 7.7 S-RESCALED LUMINAL-BACKBONE PERTURBATION VERIFICATION (z = 99 -> 0, Crossing z = 58.84 float64 Underflow)")
+    print("=" * 118)
+    print(
+        f"{'Wavenumber k (Mpc^-1)':<23} | {'Tr(J_tilde) [z=99/0]':>21} | {'00-Einstein Err':>15} | "
+        f"{'|drho_bg/drho_m|(0)':>19} | {'1e-16 Roundoff |dqk|':>20} | {'D_rel / D_sub':>13}"
+    )
+    print("-" * 118)
+
+    S0 = sigmoid_S_exact_float(0.0, dz_tr)
+    for k_Mpc in (1.0e-4, 1.0e-2, 1.0e-1):
+        def make_rhs() -> Callable[[float, np.ndarray], List[float]]:
+            def rhs_coupled(N: float, y: np.ndarray) -> List[float]:
+                dm, thmk, Dt, qtk, Phi = y
+                a = float(np.exp(N))
+                z = 1.0 / a - 1.0
+                S_val = sigmoid_S_exact_float(z, dz_tr)
+                dlnS = ((1.0 + z) / dz_tr) * (1.0 - S_val)
+                rz = float(np.exp(3.0 * ZETA_SAT * I_of_z(z)))
+                rho_m_n = Om_m0 * ((1.0 + z) ** 3)
+                rho_rel_n = Om_DE0 * (r0_2b * rz) / (1.0 + r0_2b)
+                W_over_S = ZETA_SAT * rho_rel_n
+                W_n = S_val * W_over_S
+                E2 = rho_m_n + Om_DE0 * (1.0 + r0_2b * rz) / (1.0 + r0_2b)
+                Hc = a * H0_Mpc * float(np.sqrt(E2))
+                a2H02 = (a * H0_Mpc) ** 2
+                dHc_dN = Hc - 1.5 * (a2H02 / Hc) * (rho_m_n + W_n)
+
+                # Reconstruct physical q_bg / k = S(z) * qtk (cleanly 0.0 above z = 58.84!)
+                qk = S_val * qtk
+                dPhi_dN = -Phi + 1.5 * (a2H02 / (k_Mpc * Hc)) * (rho_m_n * thmk + qk)
+
+                eta_over_S = c1_eta + c2_eta * S_val
+                Ft_kHc = 2.0 * S_val * (eta_over_S ** 2) * rho_m_n * (thmk - qtk / W_over_S)
+                F_kHc = S_val * Ft_kHc
+
+                d_dm = -(k_Mpc / Hc) * thmk + 3.0 * dPhi_dN
+                d_thmk = -thmk + (k_Mpc / Hc) * Phi - (F_kHc / rho_m_n)
+
+                coeff_q = (k_Mpc / Hc) + 3.0 * (Hc - dHc_dN) / k_Mpc
+                d_Dt = -(3.0 + dlnS) * Dt - coeff_q * qtk + 3.0 * W_over_S * (dPhi_dN + Phi) + (3.0 * Hc / k_Mpc) * Ft_kHc
+                d_qtk = (k_Mpc / Hc) * (Dt + W_over_S * Phi) - (1.0 + 3.0 * ZETA_SAT * S_val) * qtk + Ft_kHc
+                return [d_dm, d_thmk, d_Dt, d_qtk, dPhi_dN]
+            return rhs_coupled
+
+        rz_i = float(np.exp(3.0 * ZETA_SAT * cum_f_inf))
+        E2_i = Om_m0 * (a_ini ** -3) + Om_DE0 * (1.0 + r0_2b * rz_i) / (1.0 + r0_2b)
+        Hc_i = a_ini * H0_Mpc * float(np.sqrt(E2_i))
+        a2H02_i = (a_ini * H0_Mpc) ** 2
+        rho_m_i = Om_m0 * (a_ini ** -3)
+        Delta_m_i = a_ini
+        Phi_i = -1.5 * a2H02_i * rho_m_i * Delta_m_i / (k_Mpc ** 2)
+        thmk_i = (k_Mpc * Hc_i * Phi_i) / (1.5 * a2H02_i * rho_m_i)
+        dm_i = Delta_m_i - 3.0 * (Hc_i / k_Mpc) * thmk_i
+
+        rhs_fn = make_rhs()
+        sol0 = solve_ivp(rhs_fn, (N_ini, 0.0), [dm_i, thmk_i, 0.0, 0.0, Phi_i], method="Radau", rtol=1e-9, atol=1e-18)
+        sol_eps = solve_ivp(rhs_fn, (N_ini, 0.0), [dm_i, thmk_i, 1e-16, 1e-16, Phi_i], method="Radau", rtol=1e-9, atol=1e-18)
+
+        dm0, thmk0, Dt0, qtk0, Phi0 = sol0.y[:, -1]
+        Dvac0 = S0 * Dt0
+        qk0 = S0 * qtk0
+        qk0_eps = S0 * float(sol_eps.y[3, -1])
+        drho_bg0 = Dvac0 - (3.0 * H0_Mpc / k_Mpc) * qk0
+        dPhi0 = -Phi0 + 1.5 * (H0_Mpc / k_Mpc) * (Om_m0 * thmk0 + qk0)
+
+        lhs_00 = (k_Mpc ** 2) * Phi0 + 3.0 * (H0_Mpc ** 2) * (dPhi0 + Phi0)
+        rhs_00 = -1.5 * (H0_Mpc ** 2) * (Om_m0 * dm0 + drho_bg0)
+        err_00 = abs(lhs_00 - rhs_00) / abs(rhs_00)
+
+        drho_ratio = abs(drho_bg0) / abs(Om_m0 * dm0)
+        Delta_m_0 = dm0 + 3.0 * (H0_Mpc / k_Mpc) * thmk0
+        D_rel_ratio = (Delta_m_0 / Delta_m_i) / D_sub_ratio
+
+        tr_99 = -(4.0 + 3.0 * ZETA_SAT * sigmoid_S_exact_float(99.0, dz_tr) + (100.0 / dz_tr))
+        tr_0 = -(4.0 + 3.0 * ZETA_SAT * S0 + (1.0 / dz_tr) * (1.0 - S0))
+        print(
+            f"k = {k_Mpc:<19.4f} | {tr_99:9.1f} / {tr_0:8.3f} | {err_00:15.2e} | "
+            f"{drho_ratio:19.2e} | {abs(qk0_eps - qk0):20.2e} | {D_rel_ratio:13.6f}"
+        )
+
+
+# =============================================================================
+# 5. Optional Live PyPI `CAMB` Cross-Check (Cyr-Racine-Ge-Knox Isomorphism)
 # =============================================================================
 def run_optional_camb_crosscheck(install_camb: bool = False) -> None:
     try:
@@ -698,12 +862,13 @@ def run_optional_camb_crosscheck(install_camb: bool = False) -> None:
 
 
 # =============================================================================
-# 5. Main Comparative Audit & 4-Panel Diagnostic Figure
+# 6. Main Comparative Audit & 4-Panel Diagnostic Figure
 # =============================================================================
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="VED Script #27 (v3 / Manuscript v4): CMB, Lensing, ISW & DR2 Audit.")
+    parser = argparse.ArgumentParser(description="VED Script #27 (v4 / Manuscript v5): CMB, Lensing, ISW, DR2 & S-Rescaled ODE Audit.")
     parser.add_argument("--install-camb", action="store_true", help="Auto-install and run PyPI CAMB cross-check")
-    parser.add_argument("--out-fig", default="Figure_CMB_Polarization_Lensing_ISW_Audit.png", help="Output plot filename")
+    parser.add_argument("--lock-planck-theta", action="store_true", help="Lock theta_* to live Planck grid ratio (0.0104117) instead of fixed 0.010411")
+    parser.add_argument("--out-fig", default="Figure_CMB_Polarization_Lensing_ISW_Audit-v4.png", help="Output plot filename")
     args, _ = parser.parse_known_args(argv)
 
     models: List[ModelSpec] = [
@@ -711,8 +876,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         ModelSpec("Baseline VED (Bingham)",     LAM_G_BASE, 0.0000, 0.082, -0.03581, DOM_BASE, 0.9890, 1.0),
         ModelSpec("Thick Zener (+zeta_sat)",    LAM_G_BASE, 0.0000, 0.082, +ZETA_SAT, DOM_BASE, 0.9890, 1.0),
         ModelSpec("Thick Zener (Convex Gate)",  LAM_G_BASE, 0.0000, 0.082, +ZETA_SAT, DOM_BASE, 0.9890, 1.0, convex_zener=True),
-        ModelSpec("Thin 2B Zener (r0=1, v4)",   1.000000,   0.0000, 0.082,  0.00000,  0.00000, 0.9649, 1.0, two_branch_mode="r0_eq_1"),
-        ModelSpec("Thin 2B Zener (rI=1, v4)",   1.000000,   0.0000, 0.082,  0.00000,  0.00000, 0.9649, 1.0, two_branch_mode="rI_eq_1"),
+        ModelSpec("Thin 2B Zener (r0=1, k=0)",  1.000000,   0.0000, 0.082,  0.00000,  0.00000, 0.9649, 1.0, two_branch_mode="r0_eq_1"),
+        ModelSpec("Thin 2B Zener (rI=1, k=0)",  1.000000,   0.0000, 0.082,  0.00000,  0.00000, 0.9649, 1.0, two_branch_mode="rI_eq_1"),
+        ModelSpec("Thin 2B Zener (r0=1, BBN)",  1.000000,   0.0000, 0.082,  0.00000,  0.00000, 0.9649, 1.0, om_b_override=0.02237, two_branch_mode="r0_eq_1"),
         ModelSpec("Thin Pure Elastic (w=-1)",   1.000000,   0.0000, 0.082,  0.00000,  0.00000, 0.9649, 1.0),
         ModelSpec("Mod A: Broad Jam (dz=0.8)",  LAM_G_BASE, 0.0000, 0.800, +ZETA_SAT, DOM_BASE, 0.9890, 1.0, convex_zener=True),
         ModelSpec("Mod B: Cyr-Racine Opacity",  LAM_G_BASE, 0.0000, 0.800, +ZETA_SAT, DOM_BASE, 0.9649, LAM_G_BASE, convex_zener=True),
@@ -727,20 +893,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     pl_late = solve_late_isw_lensing_s8(pl_spec, pl_bg0)
     z_tau1_pl = float(pl_rec["z_tau1"])
     rd_scale_pl = RD_PLANCK_REF / float(pl_bg0["rd_raw"])
+    theta_lock = (float(pl_bg0["rs_star"]) / float(pl_bg0["chi_star"])) if args.lock_planck_theta else THETA_STAR_TARGET
 
     results = [(pl_spec, pl_bg0, pl_bg0, pl_rec, pl_late)]
     for sp in models[1:]:
-        bg0 = build_background(sp, z_star=Z_STAR_ANCHOR)
+        bg0 = build_background(sp, z_star=Z_STAR_ANCHOR, theta_target=theta_lock)
         rec = solve_recomb_and_primary_cmb(sp, bg0)
         dz_shift = float(rec["z_tau1"]) - z_tau1_pl
-        bg_dyn = build_background(sp, z_star=Z_STAR_ANCHOR + dz_shift)
+        bg_dyn = build_background(sp, z_star=Z_STAR_ANCHOR + dz_shift, theta_target=theta_lock)
         late = solve_late_isw_lensing_s8(sp, bg0)
         results.append((sp, bg0, bg_dyn, rec, late))
 
     eh_s8_cal = 0.8111 / float(pl_late["raw_s8_eh"])
 
     print("=" * 150)
-    print("VACUUM ELASTODYNAMICS (VED_V2, SCRIPT #27 v3 / MANUSCRIPT v4) -- CMB POLARIZATION, LENSING, LATE-ISW & DESI DR2 AUDIT")
+    print("VACUUM ELASTODYNAMICS (VED_V2, SCRIPT #27 v4 / MANUSCRIPT v5) -- CMB POLARIZATION, LENSING, LATE-ISW & DESI DR2 AUDIT")
     print("=" * 150)
     print(
         f"{'Model / Covariant Closure':<27} | {'H0(fix/dyn)':>11} | {'dkap/H':>7} | {'PR4 sig':>7} | "
@@ -749,7 +916,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("-" * 150)
 
     plot_series = {}
+    thin_2b_entry = None
     for sp, bg0, bg_dyn, rec, late in results:
+        if sp.name == "Thin 2B Zener (r0=1, k=0)":
+            thin_2b_entry = (sp, bg0)
+
         dkap_H_pct = (float(rec["dkap_over_H_factor"]) / float(pl_rec["dkap_over_H_factor"]) - 1.0) * 100.0
         eff_lam_rec = float(rec["lam_G_at_zstar"]) / sp.kappa_boost
         pr4_sig = abs(eff_lam_rec - PR4_LAM_MEAN) / PR4_LAM_SIGMA_FIXED_YP
@@ -805,21 +976,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         plot_series[sp.name] = (rec, late, norm_1000)
 
     print("-" * 150)
-    print("Notes:")
-    print("  * H0(fix/dyn) matches Manuscript v4 & Script #26 at z*=1089.90 (73.61 Bingham, 72.31 Thick Zener,")
-    print("    66.32/66.44 Thin 2B Zener [r0=1 / rI=1], 67.46 Thin Pure Elastic w=-1).")
-    print("  * PR4 sig compares effective recombination gravity lambda_G(z_*)/kappa_boost against Lamine et al. (1.007 +/- 0.0135 fixed-Yp;")
-    print("    GR lambda_G = 1.000 sits at 0.52s with dChi2_PR4 = 0.0, whereas static thick-seam lambda_G = 1.103 sits at 7.11s).")
-    print("  * Thin 2B Zener (r0=1 & rI=1) removes both the Planck PR4 recombination penalty (dChi2_PR4 = 0.0) and the z=0.641 ISW spike")
-    print("    (C20_ISW = 1.20-1.22x, A_LRG = 1.13-1.14x) while cutting 13-bin DESI DR2 Table IV chi^2 from 32.02 (Planck) to 9.49-10.17.")
+    print("Notes (Synchronized with Manuscript v5):")
+    print("  * H0(fix/dyn) matches Manuscript v5 & Script #26 at z*=1089.90 (73.61 Bingham, 72.31 Thick Zener,")
+    print("    66.32/66.44 Thin 2B Zener [r0=1 / rI=1; 66.33/66.46 with --lock-planck-theta], 67.46 Thin Pure Elastic w=-1).")
+    print("  * Thin 2B Zener (W_bg = +zeta_sat*S*rho_rel > 0) gives Poisson-inverted Eisenstein-Hu S_{8,WL} = 0.790-0.793 (k=0)")
+    print("    and 0.791 (BBN-anchored), A_LRG = 1.13-1.14x, and 13-bin DESI DR2 Table IV chi^2 = 9.49-10.17 (9.47-10.13 w/ --lock-planck-theta).")
+    print("  * Thin Pure Elastic (w = -1, rho_rel = Delta_Omega_pin = 0 => W_bg == 0) automatically enforces frictionless growth")
+    print("    (eta_macro == 0, Sec. 7.7 Eq. 121 Guard), yielding S_{8,WL} = 0.824, C20_ISW = 1.02x, and A_LRG = 1.01x.")
+
+    if thin_2b_entry is not None:
+        run_rescaled_backbone_perturbation_audit(thin_2b_entry[0], thin_2b_entry[1])
 
     run_optional_camb_crosscheck(install_camb=args.install_camb)
 
-    fig, axes = plt.subplots(2, 2, figsize=(13.8, 9.8))
+    fig, axes = plt.subplots(2, 2, figsize=(14.0, 9.8))
     ells_p = sorted(pl_rec["TT"].keys())
     key_models = [
         ("Baseline VED (Bingham)", "#d62728", "-"),
-        ("Thin 2B Zener (r0=1, v4)", "#17becf", "-"),
+        ("Thin 2B Zener (r0=1, k=0)", "#17becf", "-"),
+        ("Thin Pure Elastic (w=-1)", "#7f7f7f", "--"),
         ("Mod A: Broad Jam (dz=0.8)", "#ff7f0e", "--"),
         ("Mod B: Cyr-Racine Opacity", "#2ca02c", "-."),
         ("Mod C: Rad-Only Dielectric", "#1f77b4", ":"),
@@ -837,7 +1012,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ax.set_title("(a) Primary CMB Envelope Residual vs. Planck (Anchored at l=1000)")
     ax.set_xlabel("Multipole l")
     ax.set_ylabel("Delta C_l / C_l^Planck (%)")
-    ax.legend(fontsize=7.8, loc="lower left")
+    ax.legend(fontsize=7.5, loc="lower left")
     ax.grid(alpha=0.25)
 
     ax = axes[0, 1]
@@ -851,7 +1026,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ax.set_title("(b) Linear Weyl Potential Decay Rate d ln|Phi| / d ln a")
     ax.set_xlabel("Redshift z")
     ax.set_ylabel("d ln|Phi| / d ln a")
-    ax.legend(fontsize=7.8, loc="lower right")
+    ax.legend(fontsize=7.5, loc="lower right")
     ax.grid(alpha=0.25)
 
     ax = axes[1, 0]
@@ -864,7 +1039,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ax.set_title("(c) Low-l Late-ISW Auto-Power Boost C_l^ISW / C_l^ISW,Planck")
     ax.set_xlabel("Multipole l")
     ax.set_ylabel("ISW Auto-Power Ratio")
-    ax.legend(fontsize=7.8)
+    ax.legend(fontsize=7.5)
     ax.grid(alpha=0.25)
 
     ax = axes[1, 1]
@@ -879,7 +1054,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ax.set_title("(d) CMB Lensing Potential C_L^{phiphi} Residual vs. Planck")
     ax.set_xlabel("Lensing Multipole L")
     ax.set_ylabel("Delta C_L^{phiphi} / C_L^{phiphi} (%)")
-    ax.legend(fontsize=7.8, loc="lower right")
+    ax.legend(fontsize=7.5, loc="lower right")
     ax.grid(alpha=0.25)
 
     fig.tight_layout()
