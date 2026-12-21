@@ -9,19 +9,19 @@ from scipy.special import erf
 from scipy.ndimage import gaussian_filter1d
 
 # =============================================================================
-# VACUUM ELASTODYNAMICS (v6.1): SECTION 6.6-6.7.4 & PREDICTION #1 SUITE
+# VACUUM ELASTODYNAMICS (v6.2): SECTION 6.6-6.7.4 & PREDICTION #1 SUITE
 # Asymmetric Dirac Bi-Sublattice Vacancy Recoil, Sideband, 2HDM+a Depletion & Argon Null
-# Synchronized with main_updated_consolidated_update-v6_1.tex:
+# Synchronized with main_updated_consolidated_update-v6_2.tex:
 #   - Sec. 2.3.3 (Eq. 11): Collisionless Halo Self-Scattering Gate
 #   - Sec. 4.4 (Eqs. 48-49): Multiple-Point Higgs Criticality & Coupled-2HDM Window
 #   - Sec. 6.6 (Eqs. 57-58) & App. L.1-L.4 (Eqs. 177-182): Symmetric-Phase Cosserat
 #     Baseline Mass M_0 (dM_0/dv === 0) & UV-Analytic chi_S Singlet-Portal Splitting delta
 #   - Sec. 6.7.4 (Eqs. 60-64), App. B.4.2 (Eqs. 139-140) & Sec. 10.3 (Prediction #1):
 #     LUX-ZEPLIN 2.84 t-yr ROI, [270, 450] keV 3rd Helm Lobe Sideband, DarkSide-20k
-#     Liquid Argon Zero-Event Mandate, & 2HDM+a Gondolo-Gelmini Depletion
+#     Liquid Argon Kinematic Cutoff, & 2HDM+a Gondolo-Gelmini Depletion
 # =============================================================================
 
-# --- 1. FUNDAMENTAL CONSTANTS & VED v6.1 PARAMETERS ---
+# --- 1. FUNDAMENTAL CONSTANTS & VED v6.2 PARAMETERS ---
 G_F = 1.1663788e-5               # Fermi constant [GeV^-2]
 HBAR_C_GEV_CM = 1.973269804e-14  # hbar * c [GeV * cm]
 HBAR_C_MEV_FM = 197.3269804      # hbar * c [MeV * fm]
@@ -47,7 +47,7 @@ M_H_POLE_GEV = 125.25            # Multiple-Point tangency Higgs pole mass [GeV]
 Z_EFF_BCC = 8
 MU_COSS_MIN_GEV, MU_COSS_BENCH_GEV, MU_COSS_MAX_GEV = 106.25, 125.304, 162.50
 M_0_MIN_GEV = Z_EFF_BCC * MU_COSS_MIN_GEV      # 850.0 GeV
-M_DM_GEV = Z_EFF_BCC * MU_COSS_BENCH_GEV       # 1002.43 GeV (Sec. 6.6 benchmark: 1002.4 GeV, Eq. 57)
+M_DM_GEV = Z_EFF_BCC * MU_COSS_BENCH_GEV       # 1002.4 GeV (Sec. 6.6 benchmark, Eq. 57)
 M_0_MAX_GEV = Z_EFF_BCC * MU_COSS_MAX_GEV      # 1300.0 GeV
 DELTA_M_EW_GEV = 0.355                         # +355 MeV 1-loop charged doublet split
 
@@ -103,7 +103,7 @@ def weak_nuclear_charge_sq(Z, N, sin2_tw=SIN2_THETA_W_MZ):
 def helm_form_factor_sq(E_R_keV, A_num, M_A_GeV, shell_model_floor=0.0):
     """
     Lewin-Smith (1996) Helm nuclear form factor squared F_Helm^2(q).
-    Optional shell_model_floor models multipole S_00(q) softening of exact Bessel zeros (Freese et al. 2026).
+    Optional shell_model_floor models multipole S_00(q) softening of Bessel zeros (Freese et al. 2026).
     """
     E_R_GeV = np.maximum(np.asarray(E_R_keV, dtype=float), 0.0) * 1.0e-6
     q_GeV = np.sqrt(2.0 * M_A_GeV * E_R_GeV)
@@ -151,7 +151,7 @@ def earth_galactic_speed_km_s(day_of_year, v_0=238.0):
 
 def shm_mean_inverse_speed_cm_s(v_min_km_s, v_E_km_s, v_0=238.0, v_esc=530.0):
     """
-    Exact analytic Standard Halo Model velocity integral eta(v_min) = int_{v > v_min} [f(v)/v] d^3v
+    Analytic Standard Halo Model velocity integral eta(v_min) = int_{v > v_min} [f(v)/v] d^3v
     returned in units of (cm/s)^-1.
     """
     v_min = np.asarray(v_min_km_s, dtype=float)
@@ -293,14 +293,9 @@ def portal_2hdm_a_widths_and_sigmav(
     def gg_integrand(u):
         s = 4.0 * (M_DM**2) * (1.0 + u)
         beta_t = np.sqrt(1.0 - 4.0 * (M_T_GEV**2) / s)
-        sig_v_ii = (
-            (3.0 * s / (8.0 * np.pi))
-            * beta_t
-            * g_dm_sq
-            * (g_top**2)
-            / ((s - m_a0_gev**2) ** 2 + (m_a0_gev * gamma_tot) ** 2)
-        )
-        sig_v_eff = 0.25 * sig_v_ii  # 4 diagonal channels / 16 co-annihilating pairs
+        num = (3.0 * s / (8.0 * np.pi)) * beta_t * g_dm_sq * (g_top**2)
+        den = (s - m_a0_gev**2) ** 2 + (m_a0_gev * gamma_tot) ** 2
+        sig_v_eff = 0.25 * (num / den)  # 4 diagonal channels / 16 co-annihilating pairs
         boltz = (2.0 / np.sqrt(np.pi)) * (x_freeze**1.5) * np.sqrt(u) * np.exp(-x_freeze * u)
         return sig_v_eff * boltz
 
@@ -312,7 +307,7 @@ def portal_2hdm_a_widths_and_sigmav(
 
 def run_dm_direct_detection_audit():
     print("=" * 84)
-    print("VACUUM ELASTODYNAMICS (v6.1): ASYMMETRIC DIRAC DARK MATTER SUITE (SECS. 6.6-6.7.4)")
+    print("VACUUM ELASTODYNAMICS (v6.2): ASYMMETRIC DIRAC DARK MATTER SUITE (SECS. 6.6-6.7.4)")
     print("=" * 84)
 
     # 1. Symmetric-Phase Cosserat Mass M_0, UV-Analytic chi_S Singlet Portal & Halo Gates
@@ -446,7 +441,7 @@ def run_dm_direct_detection_audit():
     sb_ratio_hi = trapezoid(dR_high[mask_sideband], ER_grid[mask_sideband]) / trapezoid(dR_high[mask_roi], ER_grid[mask_roi])
     sb_ratio_lo = trapezoid(dR_low[mask_sideband], ER_grid[mask_sideband]) / trapezoid(dR_low[mask_roi], ER_grid[mask_roi])
 
-    # Threshold-dressed upper splitting bracket (delta = 378.0 keV at SHM v_esc = 550-555 km/s, Sec. 6.7.4)
+    # Tree-level chi_S portal upper-window benchmark (delta = 378.0 keV at SHM v_esc = 550-555 km/s, Sec. 6.7.4)
     dR_378_lo = xenon_natural_differential_rate(
         ER_calc, v_0=238.0, v_esc=550.0, rho_DM_GeV_cm3=0.35,
         delta_keV=DELTA_MAX_KEV, sin2_tw=SIN2_THETA_W_MZ, nr_efficiency=0.82,
@@ -485,7 +480,7 @@ def run_dm_direct_detection_audit():
     )
     print(f"    Unattenuated [270,450] Sideband: {sb_ratio_hi:.2f}x - {sb_ratio_lo:.2f}x WIMP-ROI raw rate (Paper Sec. 6.7.4: 3.0x-4.1x)")
     print(
-        f"    Dressed Split (delta=378 keV):   N_ROI(v_esc=550-555) = {N_roi_378_lo:.2f}-{N_roi_378_hi:.2f} events | "
+        f"    Upper Portal Split (378 keV):    N_ROI(v_esc=550-555) = {N_roi_378_lo:.2f}-{N_roi_378_hi:.2f} events | "
         f"E_R,opt = {ER_opt_378:.1f} keV | Sideband(550) = {sb_ratio_378_550:.1f}x"
     )
     print("-" * 84)
@@ -513,13 +508,13 @@ def run_dm_direct_detection_audit():
         f"    Argon Max E_CM (at 806 km/s):    {E_cm_max_ar_keV:.1f} keV (all-M_0 ceiling: < {E_cm_max_ar_inf_m0_keV:.1f} keV << {DELTA_BENCH_KEV:.1f} keV, CLOSED)"
     )
     print(f"    Argon Velocity Threshold:        {v_thresh_ar_km_s:.1f} km/s >> v_max,lab (Paper: 1343 km/s)")
-    print(f"    DarkSide-20k Yield (200 t-yr):   {N_darkside_200tyr:.6f} events (Zero-Event Mandate Across All M_0)")
+    print(f"    DarkSide-20k Yield (200 t-yr):   {N_darkside_200tyr:.6f} events (Kinematic Cutoff Across All M_0)")
     print("-" * 84)
 
     # 5. 2HDM+a Symmetric Anti-Vacancy Depletion (Gondolo-Gelmini) & IceCube Solar-Capture Safeguard
     gam_split_lo, gam_deg_lo, sv_lo = portal_2hdm_a_widths_and_sigmav(zeta_u=0.70, sin_theta_a=0.30)
-    _, _, sv_hi = portal_2hdm_a_widths_and_sigmav(zeta_u=0.70, sin_theta_a=0.42)
-    sv_therm = 4.2e-26  # canonical 1 TeV asymmetric/Dirac thermal relic benchmark [cm^3 / s]
+    _, _, sv_hi = portal_2hdm_a_widths_and_sigmav(zeta_u=0.75, sin_theta_a=0.39)
+    sv_therm = 4.25e-26  # canonical 1 TeV asymmetric/Dirac thermal relic benchmark [cm^3 / s]
 
     M_fe = nuclear_mass_gev(55.934937, 26)
     mu_fe = (M_DM_GEV * M_fe) / (M_DM_GEV + M_fe)
