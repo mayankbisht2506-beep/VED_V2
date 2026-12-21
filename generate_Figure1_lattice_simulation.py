@@ -297,7 +297,7 @@ def run_nuclear_qcd_spinodal_audit():
         ("Free Proton / Neutron", "938.3 / 939.6 MeV", "1.00 (Unmelted)", "1.00 (n_B -> 0)", f"Confined Valence Core (R_bag,0 ~ {r0_b:.2f} fm)"),
         ("Ground-State Nuclei (A>=12)", "n_0 = 0.16 fm^-3", "1.00 (Unmelted)", f"{reg1_rows[2][3]:.2f}-{reg1_rows[0][3]:.2f} (Softened)", f"Sub-Critical EMC Bag Swelling (+{reg1_rows[0][4]:.1f}% to +{reg1_rows[2][4]:.1f}%)"),
         ("NS Core Deconfinement", f"{reg2_ratios[2]:.2f}-{reg1_rows[0][5]:.2f} n_0", "1.00 (Unmelted)", "S_QCD -> 0 (Percolated)", "Quark-Bag Deconfinement / Seidov TOV"),
-        ("Interior BH Core (r<=r_core)", "tau_tidal >= 1/(2*pi)", "S_Planck -> 0", "Deconfined", "Planck Spinodal Core (Sec. 9.9)"),
+        ("Interior BH Core (r<=r_core)", "tau_tidal >= 1/(2*pi)", "S_Planck -> 0", "Deconfined", "Planck Spinodal Core (Sec. 9.13)"),
     ]
     for sys_name, scale_str, s_pl, s_qcd, status_str in ledger_rows:
         print(f"    {sys_name:<27} | {scale_str:<21} | S_Pl={s_pl:<15} | S_QCD={s_qcd:<23} | {status_str}")
