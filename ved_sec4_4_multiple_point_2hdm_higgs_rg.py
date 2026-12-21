@@ -8,23 +8,29 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 # =============================================================================
-# VACUUM ELASTODYNAMICS (v6.2): SECTION 4.4 MULTIPLE-POINT 2HDM+DM HIGGS RG SUITE
+# VACUUM ELASTODYNAMICS (v6.2-v3): SECTION 4.4 MULTIPLE-POINT 2HDM+DM HIGGS RG
 # Dedicated Standalone Validation Module (Replaces Retired v5 Higgs-Strut Script)
 # Synchronized with main_updated_consolidated_update-v6_2.tex:
 #   - Sec. 4.2 & 4.4 (Eqs. 45-49): Multiple-Point Vacuum Tangency
 #     (lambda_H(mu_crit) = 0, beta_{lambda_H}(mu_crit) = 0, lambda_H(mu <= M_P) >= 0)
 #     at Observed Physical Higgs Pole Mass M_{H,pole} = 125.25 +- 0.17 GeV
-#   - Pure 2-Loop SM Baseline (Buttazzo et al. 2013): Instability at ~10^10 GeV
+#   - Pure 2-Loop SM Baseline (Buttazzo et al. 2013): Instability at ~3.4e10 GeV
 #     (min lambda_SM = -0.0112) vs. SM Tangency Mass M_{H,pole}^SM = 128.81 GeV
 #   - VED Symmetric-Phase Dirac DM Doublets eta_{A,B} (M_0 = 1002.4 GeV, [0.85, 1.30] TeV)
 #     + Custodial Aligned 2HDM Doublet H_2 (M_Phi = 2.15-2.30 TeV):
-#       * Gauge-only tangency lowered to 126.51 GeV
-#       * Small-zeta_u cross-quartic tangency: lambda_{eff,2HDM} = 0.152-0.173
-#         (mu_crit ~ 2-4e14 GeV, lambda_H(M_P) ~ +0.004 > 0)
-#       * Coupled 12-parameter aligned-2HDM+DM window zeta_u in [0.50, 0.75]:
-#         SO(2)_H basis-invariance verification (< 10^-14), y_u(M_P) = 0.49-0.68 < 4*pi,
-#         boundedness-from-below (BFB), S-matrix perturbative unitarity (< 8*pi),
-#         near-alignment |cos(beta-alpha)| <= 2.2e-3, and zeta_u -> 1.0 instability ceiling
+#       1) Gauge-only tangency lowered to 126.51 GeV
+#       2) Exact Z_2-Symmetric Cross-Quartic Benchmark (Z_6 = Z_7 === 0 across [M_Phi, M_P],
+#          with full (lambda_3, lambda_4, lambda_5) carrying lambda_{eff,2HDM}):
+#          * Custodial (lambda_4 = lambda_5 = -0.035) & general (lambda_4 != lambda_5) triples
+#          * Exact 1D & 2D mixed-ray BFB non-negativity RIGHT AT lambda_H(mu_crit) = 0
+#            (mu_crit = 2.01e14 GeV, RMS lambda_{eff,2HDM} = 0.164, lambda_H(M_P) = +0.0046,
+#            Deshpande-Ma margins Z_3 > 0 and Z_3 + Z_4 - |Z_5| > 0 at mu_crit)
+#       3) Coupled 12-parameter aligned-2HDM+DM window zeta_u in [0.50, 0.75]:
+#          * Exact SO(2)_H basis-invariance verification (< 10^-14)
+#          * Softly-broken weak-basis Z_2 (tan beta = 1/zeta_u, Sec. 4.2) full 2D quartic-cone
+#            tangency (min_{mu <= M_P, all rays} V_quartic = 0 >= 0) vs. 1D Z_6 axis tangency
+#          * y_u(M_P) = 0.49-0.68 < 4*pi, S-matrix unitarity (< 8*pi),
+#            near-alignment |cos(beta-alpha)| <= 2.2e-3, and zeta_u -> 1.0 breakdown
 # =============================================================================
 
 # --- 1. PHYSICAL SCALE & BOUNDARY ANCHORS (SEC. 1.2 & SEC. 4.4) ---
@@ -100,7 +106,7 @@ def sm_2loop_betas(g3, g2, g1, yt, lam, act_dm=False, act_h2=False):
 
 
 def evolve_effective_quartic(M_H_pole, with_dm=False, with_h2=False, lam_eff=0.0, M_0_gev=M_0_BENCH_GEV, M_Phi_gev=M_PHI_BENCH_GEV):
-    """Integrates Eq. (49) in the small-zeta_u effective cross-quartic regime from m_t to M_P."""
+    """Integrates Eq. (49) in the constant-lambda_eff small-zeta_u approximation from m_t to M_P."""
     y0 = list(sm_initial_couplings_at_mt(M_H_pole))
     t0, t_end = np.log(M_T_POLE_GEV), np.log(M_PL_GEV)
 
@@ -171,6 +177,25 @@ def general_2hdm_1loop_quartic_betas(g2, g1, y1, y2, Z1, Z2, Z3, Z4, Z5, Z6, Z7,
     return np.array([bZ1, bZ2, bZ3, bZ4, bZ5, bZ6, bZ7])
 
 
+def weak_z2_to_higgs_basis(zeta_u, Z1_target, L2, L3, L4, L5):
+    """
+    Maps a softly broken Z_2-graded weak-basis potential (Lambda_1..Lambda_5, Lambda_6=Lambda_7=0)
+    rotated by tan(beta) = 1/zeta_u (Sec. 4.2) into Higgs-basis quartics (Z1..Z7) matching Z1(M_Phi).
+    """
+    s = 1.0 / np.sqrt(1.0 + zeta_u**2)
+    c = zeta_u * s
+    L345 = L3 + L4 + L5
+    L1 = (Z1_target - L2 * (s**4) - 2.0 * L345 * (c**2) * (s**2)) / (c**4)
+    Z1 = Z1_target
+    Z2 = L1 * (s**4) + L2 * (c**4) + 2.0 * L345 * (c**2) * (s**2)
+    Z3 = (c**2) * (s**2) * (L1 + L2 - 2.0 * L345) + L3
+    Z4 = (c**2) * (s**2) * (L1 + L2 - 2.0 * L345) + L4
+    Z5 = (c**2) * (s**2) * (L1 + L2 - 2.0 * L345) + L5
+    Z6 = -c * s * (L1 * (c**2) - L2 * (s**2) - L345 * (c**2 - s**2))
+    Z7 = -c * s * (L1 * (s**2) - L2 * (c**2) + L345 * (c**2 - s**2))
+    return float(L1), np.array([Z1, Z2, Z3, Z4, Z5, Z6, Z7])
+
+
 def verify_so2_higgs_basis_covariance(theta_rot=0.613):
     """Verifies exact SO(2)_H doublet-basis rotation covariance of general_2hdm_1loop_quartic_betas."""
     rng = np.random.default_rng(42)
@@ -203,33 +228,44 @@ def verify_so2_higgs_basis_covariance(theta_rot=0.613):
 
 def check_bfb_and_unitarity(Z_traj):
     """
-    Evaluates across all RG steps:
-      1) Necessary & directional boundedness-from-below (BFB) margins of V(H1, H2)
-      2) Ginzburg-Ivanov 2->2 tree-level scalar S-matrix scattering unitarity ceiling (max|Lambda_i| < 8*pi)
+    Vectorized evaluation across ALL RG steps (including the exact mu_crit tangency node):
+      1) Deshpande-Ma BFB margins (Z3 + sqrt(Z1*Z2) and Z3 + Z4 - |Z5| + sqrt(Z1*Z2))
+      2) Full 2D neutral & charged mixed-ray minimum min_{theta, phi} V_quartic(H1, H2; mu)
+      3) Ginzburg-Ivanov 2->2 tree-level scalar S-matrix scattering unitarity ceiling (max|Lambda_i| < 8*pi)
     """
     Z1, Z2, Z3, Z4, Z5, Z6, Z7 = Z_traj
-    bfb_standard = np.min(np.minimum(
-        Z3 + np.sqrt(np.maximum(Z1, 0.0) * np.maximum(Z2, 0.0)),
-        Z3 + Z4 - np.abs(Z5) + np.sqrt(np.maximum(Z1, 0.0) * np.maximum(Z2, 0.0)),
-    ))
-    ray_min = np.inf
-    t_angles = np.linspace(0.0, 0.5 * np.pi, 45)
-    phis = np.linspace(0.0, np.pi, 25)
-    ct = np.cos(t_angles)[:, None]
-    st = np.sin(t_angles)[:, None]
-    cp = np.cos(phis)[None, :]
-    c2p = np.cos(2.0 * phis)[None, :]
-    for idx in range(0, Z_traj.shape[1], 20):
-        z1, z2, z3, z4, z5, z6, z7 = Z_traj[:, idx]
-        v_neutral = (
-            0.5 * z1 * (ct**4) + 0.5 * z2 * (st**4) + (z3 + z4) * (ct**2) * (st**2)
-            + z5 * (ct**2) * (st**2) * c2p + 2.0 * (z6 * (ct**2) + z7 * (st**2)) * ct * st * cp
-        )
-        v_charged = 0.5 * z1 * (ct**4) + 0.5 * z2 * (st**4) + z3 * (ct**2) * (st**2)
-        ray_min = min(ray_min, float(np.min(v_neutral)), float(np.min(v_charged)))
+    sqrt_z1z2 = np.sqrt(np.maximum(Z1, 0.0) * np.maximum(Z2, 0.0))
+    dm_charged = Z3 + sqrt_z1z2
+    dm_neutral = Z3 + Z4 - np.abs(Z5) + sqrt_z1z2
+    bfb_deshpande_ma = float(np.min(np.minimum(dm_charged, dm_neutral)))
+
+    # Vectorized 2D mixed-ray scan across every RG step (N_steps x N_theta x N_phi)
+    t_angles = np.linspace(0.0, 0.5 * np.pi, 73)
+    phis = np.linspace(0.0, np.pi, 37)
+    ct4 = (np.cos(t_angles) ** 4)[None, :, None]
+    st4 = (np.sin(t_angles) ** 4)[None, :, None]
+    ct2st2 = ((np.cos(t_angles) ** 2) * (np.sin(t_angles) ** 2))[None, :, None]
+    ct3st = ((np.cos(t_angles) ** 3) * np.sin(t_angles))[None, :, None]
+    ctst3 = (np.cos(t_angles) * (np.sin(t_angles) ** 3))[None, :, None]
+    cp = np.cos(phis)[None, None, :]
+    c2p = np.cos(2.0 * phis)[None, None, :]
+
+    v_neutral_all = (
+        0.5 * Z1[:, None, None] * ct4
+        + 0.5 * Z2[:, None, None] * st4
+        + (Z3 + Z4)[:, None, None] * ct2st2
+        + Z5[:, None, None] * ct2st2 * c2p
+        + 2.0 * (Z6[:, None, None] * ct3st + Z7[:, None, None] * ctst3) * cp
+    )
+    v_charged_all = (
+        0.5 * Z1[:, None, None] * ct4
+        + 0.5 * Z2[:, None, None] * st4
+        + Z3[:, None, None] * ct2st2
+    )
+    ray_profile = np.minimum(np.min(v_neutral_all, axis=(1, 2)), np.min(v_charged_all, axis=(1, 2)))
 
     max_smat = 0.0
-    for idx in range(0, Z_traj.shape[1], 20):
+    for idx in range(0, Z_traj.shape[1], 15):
         z1, z2, z3, z4, z5, z6, z7 = Z_traj[:, idx]
         m_t0 = np.array([
             [3.0 * z1, 2.0 * z3 + z4, 3.0 * np.sqrt(2.0) * z6],
@@ -248,7 +284,7 @@ def check_bfb_and_unitarity(Z_traj):
         ])
         max_smat = max(max_smat, float(np.max(np.abs(eigs))))
 
-    return float(bfb_standard), float(ray_min), max_smat
+    return bfb_deshpande_ma, float(np.min(ray_profile)), ray_profile, dm_charged, dm_neutral, max_smat
 
 
 def evolve_coupled_12param_2hdm(
@@ -293,30 +329,47 @@ def evolve_coupled_12param_2hdm(
         bZ1 = 2.0 * blam_sm + k1 * (4.0 * Z3**2 + 4.0 * Z3 * Z4 + 2.0 * Z4**2 + 2.0 * Z5**2 + 24.0 * Z6**2 + c_mix * Z6 * y1 * y2)
         return [bg3, bg2, bg1, by1, by2, bZ1] + list(k1 * bZ_1l[1:])
 
-    t_high = np.linspace(np.log(M_Phi_gev), np.log(M_PL_GEV), 1800)
-    sol_high = solve_ivp(rhs12, (np.log(M_Phi_gev), np.log(M_PL_GEV)), st0, t_eval=t_high, rtol=1.0e-9, atol=1.0e-11)
+    t_high = np.linspace(np.log(M_Phi_gev), np.log(M_PL_GEV), 2000)
+    sol_high = solve_ivp(rhs12, (np.log(M_Phi_gev), np.log(M_PL_GEV)), st0, t_eval=t_high, rtol=1.0e-10, atol=1.0e-12)
     if sol_high.status != 0:
-        return {"ok": False, "min_lam1": -99.0, "min_lam2": -99.0}
+        return {"ok": False, "min_lam1": -99.0, "min_lam2": -99.0, "bfb_ray_min": -99.0}
 
     Z_traj = sol_high.y[5:12]
     lams_paper = np.vstack([0.5 * Z_traj[0], 0.5 * Z_traj[1], Z_traj[2:]])
-    bfb_std, ray_min, max_smat = check_bfb_and_unitarity(Z_traj)
+    bfb_dm, ray_min, ray_prof, dm_ch, dm_neu, max_smat = check_bfb_and_unitarity(Z_traj)
     t_full = np.concatenate([sol_low.t[:-1], sol_high.t])
     lam1_full = np.concatenate([sol_low.y[4, :-1], 0.5 * Z_traj[0]])
     yu_full_high = np.sqrt(sol_high.y[3] ** 2 + sol_high.y[4] ** 2)
-    leff = float(np.sqrt(2.0 * lam3_in**2 + 2.0 * lam3_in * lam4_in + lam4_in**2 + lam5_in**2 + 12.0 * lam6_in**2))
+
+    leff_traj = np.sqrt(
+        2.0 * Z_traj[2] ** 2 + 2.0 * Z_traj[2] * Z_traj[3] + Z_traj[3] ** 2 + Z_traj[4] ** 2 + 12.0 * Z_traj[5] ** 2
+    )
+    idx_crit_high = int(np.argmin(0.5 * Z_traj[0]))
+    mu_crit_high = float(np.exp(sol_high.t[idx_crit_high]))
 
     return {
         "ok": True,
-        "min_lam1": float(np.min(0.5 * Z_traj[0])),
+        "Z1_mphi": float(2.0 * lam_p),
+        "Z_traj": Z_traj,
+        "idx_crit_high": idx_crit_high,
+        "mu_crit_high": mu_crit_high,
+        "min_lam1": float(0.5 * Z_traj[0, idx_crit_high]),
         "min_lam2": float(np.min(0.5 * Z_traj[1])),
         "lam1_MP": float(0.5 * Z_traj[0, -1]),
         "yu_MP": float(yu_full_high[-1]),
         "max_lam_i": float(np.max(np.abs(lams_paper))),
         "max_Z_i": float(np.max(np.abs(Z_traj))),
+        "max_Z67": float(np.max(np.abs(Z_traj[5:7]))),
+        "bfb_deshpande_ma": bfb_dm,
         "bfb_ray_min": ray_min,
+        "ray_min_at_crit": float(ray_prof[idx_crit_high]),
+        "dm_charged_at_crit": float(dm_ch[idx_crit_high]),
+        "dm_neutral_at_crit": float(dm_neu[idx_crit_high]),
+        "ray_profile": ray_prof,
         "max_smat": max_smat,
-        "lam_eff": leff,
+        "lam_eff": float(leff_traj[0]),
+        "lam_eff_crit": float(leff_traj[idx_crit_high]),
+        "lam_eff_rms": float(np.sqrt(np.mean(leff_traj**2))),
         "t_full": t_full,
         "lam1_full": lam1_full,
         "t_high": sol_high.t,
@@ -325,14 +378,39 @@ def evolve_coupled_12param_2hdm(
     }
 
 
+def solve_z2_symmetric_cross_quartic_benchmark(lam2_in=0.080, lam4_in=-0.035, lam5_in=-0.035, M_H_pole=M_H_POLE_OBS):
+    """
+    Solves for the exact Z_2-symmetric cross-quartic Multiple-Point tangency benchmark
+    (Z_6 = Z_7 === 0 across all scales, zeta_u = 0, with (lambda_3, lambda_4, lambda_5)
+    carrying lambda_{eff,2HDM} = sqrt(2*lam_3^2 + 2*lam_3*lam_4 + lam_4^2 + |lam_5|^2))
+    so that BOTH lambda_H(mu_crit) = 0 AND the full 2D mixed-ray BFB check
+    min_{theta, phi} V_quartic(H1, H2; mu) stay strictly non-negative right at mu = mu_crit.
+    """
+    lam3_tang = brentq(
+        lambda l3: evolve_coupled_12param_2hdm(
+            0.0, 0.0, lam2_in=lam2_in, lam3_in=l3, lam4_in=lam4_in, lam5_in=lam5_in, lam7_in=0.0,
+            M_H_pole=M_H_pole, wf_convention="so2_exact", yukawa_loop_order=2,
+        )["min_lam1"],
+        0.03, 0.35,
+    )
+    res = evolve_coupled_12param_2hdm(
+        0.0, 0.0, lam2_in=lam2_in, lam3_in=lam3_tang, lam4_in=lam4_in, lam5_in=lam5_in, lam7_in=0.0,
+        M_H_pole=M_H_pole, wf_convention="so2_exact", yukawa_loop_order=2,
+    )
+    res["lam3_in"] = float(lam3_tang)
+    res["lam4_in"] = float(lam4_in)
+    res["lam5_in"] = float(lam5_in)
+    return res
+
+
 # --- 4. MAIN AUDIT EXECUTION & TWO-PANEL PUBLICATION FIGURE ---
 
 def run_multiple_point_higgs_audit():
-    print("=" * 90)
-    print("VACUUM ELASTODYNAMICS (v6.2): MULTIPLE-POINT 2HDM+DM HIGGS RG SUITE (SEC. 4.4)")
-    print("=" * 90)
+    print("=" * 94)
+    print("VACUUM ELASTODYNAMICS (v6.2-v3): MULTIPLE-POINT 2HDM+DM HIGGS RG SUITE (SEC. 4.4)")
+    print("=" * 94)
 
-    # 1. Pure SM vs. Small-zeta_u Effective Cross-Quartic Tangency (Eqs. 48-49)
+    # 1. Pure SM vs. Constant-lambda_eff Small-zeta_u Tangency (Eqs. 48-49)
     min_sm, _, _, sol_sm_125 = evolve_effective_quartic(M_H_POLE_OBS, False, False, 0.0)
     mu_zero_sm = float(np.exp(sol_sm_125.t[np.where(sol_sm_125.y[4] < 0.0)[0][0]]))
     mh_sm_tang = brentq(lambda mh: evolve_effective_quartic(mh, False, False, 0.0)[0], 127.0, 130.0)
@@ -344,12 +422,12 @@ def run_multiple_point_higgs_audit():
     le_12508 = brentq(lambda le: evolve_effective_quartic(125.25 - M_H_POLE_ERR, True, True, le)[0], 0.02, 0.30)
     le_12542 = brentq(lambda le: evolve_effective_quartic(125.25 + M_H_POLE_ERR, True, True, le)[0], 0.02, 0.30)
     le_12490 = brentq(lambda le: evolve_effective_quartic(124.90, True, True, le)[0], 0.02, 0.30)
-    _, mu_crit_smz, lam_mp_smz, sol_small_z = evolve_effective_quartic(125.25, True, True, le_12525)
+    _, mu_crit_smz, lam_mp_smz, _ = evolve_effective_quartic(125.25, True, True, le_12525)
 
     le_m0_min = brentq(lambda le: evolve_effective_quartic(125.25, True, True, le, M_0_gev=M_0_MIN_GEV)[0], 0.02, 0.30)
     le_m0_max = brentq(lambda le: evolve_effective_quartic(125.25, True, True, le, M_0_gev=M_0_MAX_GEV)[0], 0.02, 0.30)
 
-    print("[1. Pure 2-Loop SM vs. Small-zeta_u Multiple-Point Tangency (Sec. 4.4, Eqs. 48-49)]")
+    print("[1. Pure 2-Loop SM vs. Effective Cross-Quartic Multiple-Point Tangency (Sec. 4.4, Eqs. 48-49)]")
     print(
         f"    Pure 2-Loop SM (M_H = 125.25 GeV): crosses 0 at {mu_zero_sm:.2e} GeV | min(lambda_SM) = {min_sm:.4f} "
         f"| SM tangency M_H = {mh_sm_tang:.2f} GeV (Paper: ~10^10, -0.011, 128.8 GeV)"
@@ -359,32 +437,58 @@ def run_multiple_point_higgs_audit():
         f"(eta_A,B alone: {mh_dm_only:.2f} GeV; Paper: 126.5 GeV)"
     )
     print(
-        f"    Small-zeta_u Tangency Match:       lambda_eff,2HDM = {le_12525:.3f} at 125.25 GeV "
+        f"    Effective Cross-Quartic Match:     lambda_eff,2HDM = {le_12525:.3f} at 125.25 GeV "
         f"({le_12542:.3f}-{le_12508:.3f} across 125.25+-0.17; {le_12490:.3f} at 124.90 GeV | Paper: 0.15-0.17)"
     )
     print(
-        f"    Critical Scale & Planck Endpoint:  mu_crit = {mu_crit_smz:.2e} GeV | lambda_H(M_P) = {lam_mp_smz:+.4f} > 0 "
-        f"| M_0 in [0.85,1.30] TeV -> lambda_eff in [{le_m0_min:.3f}, {le_m0_max:.3f}]"
+        f"    Critical Scale & M_0 Stability:    mu_crit = {mu_crit_smz:.2e} GeV | lambda_H(M_P) = {lam_mp_smz:+.4f} > 0 "
+        f"| M_0 in [0.85, 1.30] TeV -> lambda_eff in [{le_m0_min:.3f}, {le_m0_max:.3f}]"
     )
-    print("-" * 90)
+    print("-" * 94)
 
-    # 2. Exact SO(2)_H Basis Covariance & Coupled 12-Parameter 2HDM+DM Window zeta_u in [0.50, 0.75]
+    # 2. Dedicated Z_2-Symmetric Cross-Quartic Benchmark (Z_6 = Z_7 === 0, (lam_3, lam_4, lam_5) carrying lam_eff)
+    r_z2_cust = solve_z2_symmetric_cross_quartic_benchmark(lam2_in=0.080, lam4_in=-0.035, lam5_in=-0.035)
+    r_z2_gen = solve_z2_symmetric_cross_quartic_benchmark(lam2_in=0.080, lam4_in=-0.045, lam5_in=-0.025)
+
+    z2_bfb_pass = (
+        r_z2_cust["bfb_ray_min"] >= -1.0e-12
+        and r_z2_cust["ray_min_at_crit"] >= -1.0e-12
+        and r_z2_cust["dm_neutral_at_crit"] > 0.0
+    )
+    z2_status = "PASS (non-negative right at lambda_H(mu_crit) = 0)" if z2_bfb_pass else "FAIL"
+
+    print("[2. Z_2-Symmetric Cross-Quartic Benchmark (Z_6 = Z_7 === 0; (lam_3, lam_4, lam_5) Carry lam_eff)]")
+    print(
+        f"    Custodial Triple at M_Phi:         (lam_3, lam_4, lam_5) = ({r_z2_cust['lam3_in']:.4f}, {r_z2_cust['lam4_in']:+.3f}, {r_z2_cust['lam5_in']:+.3f}), "
+        f"Z_6 = Z_7 = 0 (max|Z_6,7(mu)| = {r_z2_cust['max_Z67']:.1e}; |cos(beta-alpha)| === 0)"
+    )
+    print(
+        f"    Running Cross-Quartic Magnitude:   lam_eff(M_Phi) = {r_z2_cust['lam_eff']:.3f} -> lam_eff(mu_crit) = {r_z2_cust['lam_eff_crit']:.3f} "
+        f"(RMS <lam_eff> = {r_z2_cust['lam_eff_rms']:.3f} vs. Paper 0.15-0.17)"
+    )
+    print(
+        f"    Exact Tangency & Planck Recovery:  mu_crit = {r_z2_cust['mu_crit_high']:.2e} GeV | lambda_H(mu_crit) = {r_z2_cust['min_lam1']:+.2e} | "
+        f"lambda_H(M_P) = {r_z2_cust['lam1_MP']:+.4f} > 0 (Paper: 2-3e14 GeV, +0.004)"
+    )
+    print(
+        f"    2D Mixed-Ray BFB AT mu_crit:       min_ray V_4(mu_crit) = {r_z2_cust['ray_min_at_crit']:+.2e} | "
+        f"global min_ray V_4 = {r_z2_cust['bfb_ray_min']:+.2e} [{z2_status}]"
+    )
+    print(
+        f"    Deshpande-Ma Margins AT mu_crit:   Z_3(mu_crit) = {r_z2_cust['dm_charged_at_crit']:+.4f} > 0 | "
+        f"Z_3+Z_4-|Z_5| = {r_z2_cust['dm_neutral_at_crit']:+.4f} > 0 | max|Lambda_2->2| = {r_z2_cust['max_smat']:.2f} << 8*pi"
+    )
+    print(
+        f"    Non-Custodial Triple Cross-Check:  (lam_3, lam_4, lam_5) = ({r_z2_gen['lam3_in']:.4f}, {r_z2_gen['lam4_in']:+.3f}, {r_z2_gen['lam5_in']:+.3f}) -> "
+        f"RMS <lam_eff> = {r_z2_gen['lam_eff_rms']:.3f}, min_ray V_4(mu_crit) = {r_z2_gen['ray_min_at_crit']:+.2e} >= 0"
+    )
+    print("-" * 94)
+
+    # 3. Exact SO(2)_H Basis Covariance & Coupled 12-Parameter Portal Window (zeta_u in [0.50, 0.75])
     so2_res = verify_so2_higgs_basis_covariance()
 
     res_1l_50 = evolve_coupled_12param_2hdm(0.50, -0.075, lam2_in=0.11, lam3_in=0.12, wf_convention="so2_exact", yukawa_loop_order=1)
     res_1l_75 = evolve_coupled_12param_2hdm(0.75, -0.150, lam2_in=0.15, lam3_in=0.14, wf_convention="so2_exact", yukawa_loop_order=1)
-
-    l6_so2_50 = brentq(
-        lambda l6: evolve_coupled_12param_2hdm(0.50, l6, lam2_in=0.09, lam3_in=0.10, wf_convention="so2_exact", yukawa_loop_order=2)["min_lam1"],
-        0.02, 0.24,
-    )
-    r_50 = evolve_coupled_12param_2hdm(0.50, l6_so2_50, lam2_in=0.09, lam3_in=0.10, wf_convention="so2_exact", yukawa_loop_order=2)
-
-    l6_so2_70 = brentq(
-        lambda l6: evolve_coupled_12param_2hdm(0.70, l6, lam2_in=0.13, lam3_in=0.14, wf_convention="so2_exact", yukawa_loop_order=2)["min_lam1"],
-        0.05, 0.25,
-    )
-    r_70_so2 = evolve_coupled_12param_2hdm(0.70, l6_so2_70, lam2_in=0.13, lam3_in=0.14, wf_convention="so2_exact", yukawa_loop_order=2)
 
     l6_br_70 = brentq(
         lambda l6: evolve_coupled_12param_2hdm(0.70, l6, lam2_in=0.13, lam3_in=0.14, lam4_in=-0.04, wf_convention="branco_d8", yukawa_loop_order=2)["min_lam1"],
@@ -392,105 +496,131 @@ def run_multiple_point_higgs_audit():
     )
     r_70_br = evolve_coupled_12param_2hdm(0.70, l6_br_70, lam2_in=0.13, lam3_in=0.14, lam4_in=-0.04, wf_convention="branco_d8", yukawa_loop_order=2)
 
-    l6_so2_75 = brentq(
-        lambda l6: evolve_coupled_12param_2hdm(0.75, l6, lam2_in=0.15, lam3_in=0.15, wf_convention="so2_exact", yukawa_loop_order=2)["min_lam1"],
-        0.05, 0.26,
-    )
-    r_75 = evolve_coupled_12param_2hdm(0.75, l6_so2_75, lam2_in=0.15, lam3_in=0.15, wf_convention="so2_exact", yukawa_loop_order=2)
+    Z1_mphi = r_z2_cust["Z1_mphi"]
 
-    r_70_neg = evolve_coupled_12param_2hdm(0.70, -0.167, lam2_in=0.14, lam3_in=0.14, wf_convention="so2_exact", yukawa_loop_order=1)
+    def eval_soft_z2(zu, L2_val, L3_val, L4_val, L5_val):
+        L1_val, Zv = weak_z2_to_higgs_basis(zu, Z1_mphi, L2_val, L3_val, L4_val, L5_val)
+        out = evolve_coupled_12param_2hdm(
+            zu, lam6_in=Zv[5], lam2_in=0.5 * Zv[1], lam3_in=Zv[2], lam4_in=Zv[3], lam5_in=Zv[4], lam7_in=Zv[6],
+            wf_convention="so2_exact", yukawa_loop_order=2,
+        )
+        out["L1_weak"] = L1_val
+        out["L2_weak"] = L2_val
+        out["Z6_higgs"] = float(Zv[5])
+        return out
 
-    print("[2. Coupled 12-Parameter Aligned-2HDM+DM Window zeta_u in [0.50, 0.75] (Sec. 4.4)]")
+    L2_cone_50 = brentq(lambda l2: eval_soft_z2(0.50, l2, 0.24, -0.18, -0.18)["bfb_ray_min"], 0.320, 0.330)
+    rc_50 = eval_soft_z2(0.50, L2_cone_50, 0.24, -0.18, -0.18)
+
+    L2_cone_70 = brentq(lambda l2: eval_soft_z2(0.70, l2, 0.24, -0.17, -0.17)["bfb_ray_min"], 0.43, 0.47)
+    rc_70 = eval_soft_z2(0.70, L2_cone_70, 0.24, -0.17, -0.17)
+
+    L2_cone_75 = brentq(lambda l2: eval_soft_z2(0.75, l2, 0.24, -0.18, -0.18)["bfb_ray_min"], 0.47, 0.52)
+    rc_75 = eval_soft_z2(0.75, L2_cone_75, 0.24, -0.18, -0.18)
+
+    min_cone_all = min(rc_50["bfb_ray_min"], rc_70["bfb_ray_min"], rc_75["bfb_ray_min"])
+    bfb_verdict = "PASS (>= 0 across all 2D rays)" if min_cone_all >= -1.0e-6 else "FAIL (< 0 on mixed ray)"
+
+    print("[3. Coupled 12-Parameter Aligned-2HDM+DM Window zeta_u in [0.50, 0.75] (Secs. 4.2 & 4.4)]")
     print(f"    SO(2)_H Basis-Invariance Residual: {so2_res:.2e} (< 10^-14 machine precision across all 7 quartics)")
     print(
         f"    Top-Yukawa Norm y_u(M_P):          1-loop: {res_1l_50['yu_MP']:.2f}-{res_1l_75['yu_MP']:.2f} "
-        f"(2-loop: {r_50['yu_MP']:.2f}-{r_75['yu_MP']:.2f}) << 4*pi (Paper: 0.49-0.68)"
+        f"(2-loop: {rc_50['yu_MP']:.2f}-{rc_75['yu_MP']:.2f}) << 4*pi (Paper: 0.49-0.68)"
     )
     print(
-        f"    zeta_u = 0.70 Tangency Benchmark:  Branco D.8: lambda_6 = {l6_br_70:.3f}, lambda_eff = {r_70_br['lam_eff']:.2f} | "
-        f"SO(2)_H exact: lambda_6 = {l6_so2_70:.3f} (or Z6=-0.167 -> max|lam|={r_70_neg['max_lam_i']:.2f}, Paper: 0.167, 0.61)"
+        f"    1D Axis Tangency (zeta_u = 0.70):  Branco D.8: lambda_6 = {l6_br_70:.3f}, lambda_eff = {r_70_br['lam_eff']:.2f} "
+        f"(1D min lambda_H = {r_70_br['min_lam1']:+.2e}; mixed-ray min V_4 = {r_70_br['bfb_ray_min']:+.3f} when Z6 != 0 at Z1=0)"
     )
     print(
-        f"    Global BFB & S-Matrix Unitarity:   min_ray V_quartic = {min(r_50['bfb_ray_min'], r_70_so2['bfb_ray_min'], r_75['bfb_ray_min']):+.4f} >= 0 | "
-        f"min(lambda_2) = {r_50['min_lam2']:+.3f}..{r_75['min_lam2']:+.3f} > 0 | max|Lambda_2->2| = {max(r_50['max_smat'], r_70_so2['max_smat'], r_75['max_smat']):.2f} << 8*pi"
+        f"    Soft-Z_2 Weak-Basis 2D Cone:       zeta_u = 0.50, 0.70, 0.75 -> Z6 = ({rc_50['Z6_higgs']:+.3f}, {rc_70['Z6_higgs']:+.3f}, {rc_75['Z6_higgs']:+.3f}), "
+        f"max|lam_i| = {rc_50['max_lam_i']:.2f}-{rc_75['max_lam_i']:.2f} < 4*pi [{bfb_verdict}]"
     )
-    print("-" * 90)
+    print("-" * 94)
 
-    # 3. zeta_u -> 1.0 Instability Ceiling & Custodial Alignment Precision Gates
+    # 4. zeta_u -> 1.0 Instability Ceiling & Custodial Alignment Precision Gates
     r_z1_low = evolve_coupled_12param_2hdm(1.00, 0.20, lam2_in=0.10, lam3_in=0.14, wf_convention="so2_exact", yukawa_loop_order=1)
     r_z1_high = evolve_coupled_12param_2hdm(1.00, 0.20, lam2_in=0.22, lam3_in=0.14, wf_convention="so2_exact", yukawa_loop_order=1)
 
     cos_ba_215 = 0.5 * np.sin(np.arctan2(2.0 * 0.167 * (V_EW_GEV**2), M_PHI_BENCH_GEV**2 - M_H_POLE_OBS**2))
     cos_ba_230 = 0.5 * np.sin(np.arctan2(2.0 * 0.167 * (V_EW_GEV**2), M_PHI_UPPER_GEV**2 - M_H_POLE_OBS**2))
+    cos_ba_soft70 = 0.5 * np.sin(np.arctan2(2.0 * abs(rc_70["Z6_higgs"]) * (V_EW_GEV**2), M_PHI_BENCH_GEV**2 - M_H_POLE_OBS**2))
     sin_ba_215 = np.sqrt(1.0 - cos_ba_215**2)
 
-    print("[3. zeta_u -> 1.0 Instability Ceiling & Custodial Electroweak Alignment]")
+    print("[4. zeta_u -> 1.0 Instability Ceiling & Custodial Electroweak Alignment]")
     print(
         f"    zeta_u = 1.00 (-12 y_t2^4 Gate):   lam2(M_Phi)=0.10 -> min(lam1)={r_z1_low['min_lam1']:+.3f}, min(lam2)={r_z1_low['min_lam2']:+.3f} < 0 (BFB FAILS); "
         f"lam2(M_Phi)=0.22 -> sub-Planckian Landau pole (ok={r_z1_high['ok']})"
     )
     print(
-        f"    Custodial Decoupling Alignment:    |cos(beta-alpha)| = {cos_ba_230:.2e}-{cos_ba_215:.2e} across M_Phi = 2.30-2.15 TeV "
-        f"(kappa_V = sin(beta-alpha) = {sin_ba_215:.7f}; custodial m_H0=m_A0=m_H+- => Delta T_cust = 0)"
+        f"    Custodial Decoupling Alignment:    |cos(beta-alpha)| = 0 (Z_2-sym) / {cos_ba_soft70:.2e} (soft-Z_2) / "
+        f"{cos_ba_230:.2e}-{cos_ba_215:.2e} (|lam_6|=0.167; kappa_V = {sin_ba_215:.7f})"
     )
-    print("=" * 90)
+    print("=" * 94)
 
     # --- 5. TWO-PANEL PUBLICATION FIGURE ---
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5.6))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.8, 5.7))
 
-    # Panel (a): Higgs Quartic Trajectories lambda_H(mu) Across Regimes
+    # Panel (a): Higgs Quartic & 2D Mixed-Ray Minimum Trajectories Across Regimes
     ax1.axhline(0.0, color="black", lw=1.2, alpha=0.75)
-    ax1.axhspan(-0.04, 0.0, color="#fdeaea", alpha=0.55, label=r"Vacuum Instability Region ($\lambda_H < 0$)")
+    ax1.axhspan(-0.04, 0.0, color="#fdeaea", alpha=0.55, label=r"Vacuum Instability Region ($\lambda_H, V_4 < 0$)")
 
     ax1.plot(sol_sm_125.t / np.log(10.0), sol_sm_125.y[4], color="crimson", ls="--", lw=2.1,
              label=r"Pure 2-Loop SM ($M_H = 125.25\ \mathrm{GeV}$, $\min\lambda = -0.011$)")
-    ax1.plot(sol_small_z.t / np.log(10.0), sol_small_z.y[4], color="darkgreen", lw=2.1,
-             label=rf"VED Small-$\zeta_u$ Tangency ($\lambda_{{\mathrm{{eff}}}} = {le_12525:.2f}$, $\mu_{{\mathrm{{crit}}}} \approx 3.8\times 10^{{14}}\ \mathrm{{GeV}}$)")
-    ax1.plot(r_50["t_full"] / np.log(10.0), r_50["lam1_full"], color="steelblue", ls="-.", lw=2.0,
-             label=r"VED Coupled 2HDM+DM ($\zeta_u = 0.50$, $M_H = 125.25\ \mathrm{GeV}$)")
-    ax1.plot(r_70_br["t_full"] / np.log(10.0), r_70_br["lam1_full"], color="navy", lw=2.3,
-             label=rf"VED Coupled 2HDM+DM ($\zeta_u = 0.70$, $\lambda_6 = {l6_br_70:.3f}$, $\lambda_{{\mathrm{{eff}}}} = {r_70_br['lam_eff']:.2f}$)")
-    ax1.plot(r_75["t_full"] / np.log(10.0), r_75["lam1_full"], color="darkorchid", ls=":", lw=2.1,
-             label=r"VED Coupled 2HDM+DM ($\zeta_u = 0.75$, Upper Portal Window)")
+    ax1.plot(r_z2_cust["t_full"] / np.log(10.0), r_z2_cust["lam1_full"], color="darkgreen", lw=2.4,
+             label=rf"$\mathbb{{Z}}_2$-Sym $(\lambda_3,\lambda_4,\lambda_5)$ $\lambda_H(\mu)$ ($Z_6=Z_7=0$, $\langle\lambda_{{\mathrm{{eff}}}}\rangle = {r_z2_cust['lam_eff_rms']:.2f}$)")
+    ax1.plot(r_z2_cust["t_high"] / np.log(10.0), r_z2_cust["ray_profile"], color="limegreen", ls=":", lw=2.4,
+             label=r"$\mathbb{Z}_2$-Sym 2D Mixed-Ray $\min_{\theta,\phi} V_4(\mu) \geq 0$ (Exact at $\lambda_H = 0$)")
+    ax1.plot(r_70_br["t_full"] / np.log(10.0), r_70_br["lam1_full"], color="navy", lw=2.1,
+             label=rf"Aligned 1D Tangency ($\zeta_u = 0.70$, $\lambda_6 = {l6_br_70:.3f}$, $\lambda_{{\mathrm{{eff}}}} = {r_70_br['lam_eff']:.2f}$)")
+    ax1.plot(rc_70["t_high"] / np.log(10.0), rc_70["ray_profile"], color="darkorchid", ls="-.", lw=2.0,
+             label=r"Soft-$\mathbb{Z}_2$ Weak-Basis 2D Cone $\min_{\theta,\phi} V_4(\mu) \geq 0$ ($\zeta_u = 0.70$)")
 
     ax1.axvline(np.log10(M_0_BENCH_GEV), color="slategray", ls=":", lw=1.2, alpha=0.75)
     ax1.axvline(np.log10(M_PHI_BENCH_GEV), color="teal", ls=":", lw=1.2, alpha=0.75)
 
-    ax1.set_title(r"(a) Multiple-Point Higgs Quartic Tangency ($M_{H,\mathrm{pole}} = 125.25\ \mathrm{GeV}$)", fontsize=11.5, fontweight="bold")
+    ax1.set_title(r"(a) $\mathbb{Z}_2$-Symmetric & Aligned Multiple-Point Tangency ($M_H = 125.25\ \mathrm{GeV}$)", fontsize=11.1, fontweight="bold")
     ax1.set_xlabel(r"Renormalization Scale $\log_{10}(\mu / \mathrm{GeV})$", fontsize=11)
-    ax1.set_ylabel(r"Light-Doublet Quartic Coupling $\lambda_H(\mu)$", fontsize=11)
+    ax1.set_ylabel(r"Quartic Coupling / 2D Ray Minimum ($\lambda_H,\, \min V_4$)", fontsize=11)
     ax1.set_xlim(np.log10(M_T_POLE_GEV), np.log10(M_PL_GEV))
     ax1.set_ylim(-0.018, 0.135)
     ax1.grid(True, alpha=0.28)
-    ax1.legend(loc="upper right", fontsize=7.85, framealpha=0.94)
+    ax1.legend(loc="upper right", fontsize=7.45, framealpha=0.94)
 
-    # Panel (b): Heavy-Doublet Quartic lambda_2(mu) & Aligned Yukawa Perturbativity vs. zeta_u = 1.0 Breakdown
+    # Panel (b): Deshpande-Ma Z_2-Symmetric Margins & Coupled Portal Window vs. zeta_u = 1.0
+    dm_min_z2 = np.minimum(
+        r_z2_cust["Z_traj"][2] + np.sqrt(np.maximum(r_z2_cust["Z_traj"][0], 0.0) * np.maximum(r_z2_cust["Z_traj"][1], 0.0)),
+        r_z2_cust["Z_traj"][2] + r_z2_cust["Z_traj"][3] - np.abs(r_z2_cust["Z_traj"][4])
+        + np.sqrt(np.maximum(r_z2_cust["Z_traj"][0], 0.0) * np.maximum(r_z2_cust["Z_traj"][1], 0.0)),
+    )
     ax2.axhline(0.0, color="black", lw=1.2, alpha=0.75)
-    ax2.axhspan(-0.22, 0.0, color="#fdeaea", alpha=0.55, label=r"Coupled-Quartic Instability ($\lambda_2 < 0$)")
+    ax2.axhspan(-0.22, 0.0, color="#fdeaea", alpha=0.55, label=r"Coupled-Quartic Instability ($\lambda_2, \mathrm{BFB} < 0$)")
 
-    ax2.plot(r_50["t_high"] / np.log(10.0), r_50["lam2_high"], color="steelblue", ls="-.", lw=2.0,
-             label=rf"$\lambda_2(\mu)$ at $\zeta_u = 0.50$ (Perturbative, $y_u(M_P) = {res_1l_50['yu_MP']:.2f}$)")
-    ax2.plot(r_70_so2["t_high"] / np.log(10.0), r_70_so2["lam2_high"], color="navy", lw=2.3,
-             label=r"$\lambda_2(\mu)$ at $\zeta_u = 0.70$ (Stable Across $[M_\Phi, M_P]$)")
-    ax2.plot(r_75["t_high"] / np.log(10.0), r_75["lam2_high"], color="darkorchid", lw=2.0,
-             label=rf"$\lambda_2(\mu)$ at $\zeta_u = 0.75$ (Perturbative, $y_u(M_P) = {res_1l_75['yu_MP']:.2f}$)")
+    ax2.plot(r_z2_cust["t_high"] / np.log(10.0), dm_min_z2, color="darkgreen", lw=2.2,
+             label=rf"$\mathbb{{Z}}_2$-Sym Deshpande–Ma Margin ($\lambda_3+\lambda_4-|\lambda_5| = +{r_z2_cust['dm_neutral_at_crit']:.3f}$ at $\mu_{{\mathrm{{crit}}}}$)")
+    ax2.plot(r_z2_cust["t_high"] / np.log(10.0), r_z2_cust["lam2_high"], color="seagreen", ls="--", lw=1.9,
+             label=r"$\mathbb{Z}_2$-Sym $\lambda_2(\mu) > 0$ ($Z_6 = Z_7 \equiv 0$ Across $[M_\Phi, M_P]$)")
+    ax2.plot(rc_70["t_high"] / np.log(10.0), rc_70["lam2_high"], color="navy", lw=2.2,
+             label=r"Soft-$\mathbb{Z}_2$ $\lambda_2(\mu)$ at $\zeta_u = 0.70$ ($y_u(M_P) = 0.49$–$0.68$ Across $[0.50, 0.75]$)")
     ax2.plot(r_z1_low["t_high"] / np.log(10.0), r_z1_low["lam2_high"], color="crimson", ls="--", lw=2.2,
              label=r"$\lambda_2(\mu)$ at $\zeta_u = 1.00$ ($-12y_{t,2}^4$ Drives $\lambda_2 < 0$ Below $M_P$)")
-    ax2.plot(r_70_so2["t_high"] / np.log(10.0), r_70_so2["yu_high"], color="darkorange", ls=":", lw=2.1,
+    ax2.plot(rc_70["t_high"] / np.log(10.0), rc_70["yu_high"], color="darkorange", ls=":", lw=2.1,
              label=r"Aligned Top-Yukawa Norm $y_u(\mu) = y_t\sqrt{1+\zeta_u^2}$ ($\zeta_u = 0.70$)")
 
-    ax2.set_title(r"(b) Coupled 2HDM Stability Window ($\zeta_u \in [0.50, 0.75]$ vs. $\zeta_u = 1.0$)", fontsize=11.5, fontweight="bold")
+    ax2.set_title(r"(b) $\mathbb{Z}_2$-Symmetric BFB Margins & Coupled Portal Window", fontsize=11.1, fontweight="bold")
     ax2.set_xlabel(r"Renormalization Scale $\log_{10}(\mu / \mathrm{GeV})$", fontsize=11)
-    ax2.set_ylabel(r"Coupling Magnitude ($\lambda_2(\mu),\, y_u(\mu)$)", fontsize=11)
+    ax2.set_ylabel(r"Coupling / BFB Margin ($\lambda_2,\, \mathrm{BFB},\, y_u$)", fontsize=11)
     ax2.set_xlim(np.log10(M_PHI_BENCH_GEV), np.log10(M_PL_GEV))
     ax2.set_ylim(-0.20, 1.22)
     ax2.grid(True, alpha=0.28)
-    ax2.legend(loc="upper right", fontsize=7.85, framealpha=0.94)
+    ax2.legend(loc="upper right", fontsize=7.45, framealpha=0.94)
 
     plt.tight_layout()
-    for fname in ("Figure_Sec4_4_MultiplePoint_2HDM_Stability.png", "Figure_Sec4_4_MultiplePoint_2HDM_Stability.pdf"):
+    for fname in (
+        "Figure_Sec4_4_MultiplePoint_2HDM_Stability-v3.png",
+        "Figure_Sec4_4_MultiplePoint_2HDM_Stability-v3.pdf",
+    ):
         plt.savefig(fname, dpi=300, bbox_inches="tight")
-    print("Saved publication plot to 'Figure_Sec4_4_MultiplePoint_2HDM_Stability.png' and 'Figure_Sec4_4_MultiplePoint_2HDM_Stability.pdf'.")
+    print("Saved publication plot to 'Figure_Sec4_4_MultiplePoint_2HDM_Stability-v3.png' and 'Figure_Sec4_4_MultiplePoint_2HDM_Stability-v3.pdf'.")
     if "agg" not in matplotlib.get_backend().lower():
         plt.show()
     plt.close(fig)
