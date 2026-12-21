@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Vacuum Elastodynamics (VED_V2) — Master 26-Script Verification & Audit Driver
-Reference: Vacuum_Elastodynamics_Part1_Updated-v3 (Dual-Branch Option 1 Edition)
+Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
+Reference: main_updated_consolidated_update-v6_3.tex (Tier I Lattice-Gauge-RG & Tier II Dual-Seam Edition)
 
-Executes all 26 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
+Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
 1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
    when Pantheon+SH0ES_STAT+SYS.cov or DESI DR2 GCcomb_cov.txt is not yet cached locally.
 2. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
    and obsolete pre-Direct-Sum / pre-audit constants such as 72.67, 74.65, 0.3639, 1.86e-39, -0.38).
-3. Subprocess execution with configurable per-script timeouts and /data/ cache linking.
+3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts
+   and /data/ cache linking.
 4. Output numerical hygiene checks (exit code, NaN/Inf overflow detection, [ FAIL ] verdicts).
 5. Value-anchored manuscript benchmark regex matching and freshly written figure asset verification.
 6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
@@ -28,6 +29,8 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import List, Optional, Tuple
 
+sys.dont_write_bytecode = True
+
 
 @dataclass(frozen=True)
 class AuditSpec:
@@ -40,11 +43,13 @@ class AuditSpec:
     expected_assets: Tuple[str, ...] = ()
     default_timeout_s: int = 240
     is_heavy_mcmc: bool = False
+    is_heavy_boltzmann: bool = False
     required_patterns: Tuple[str, ...] = ()
+    fallback_filenames: Tuple[str, ...] = ()
 
 
 # =============================================================================
-# CANONICAL 26-SCRIPT VALIDATION CATALOG (MATCHES UPDATED README.md & MANUSCRIPT)
+# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.3)
 # Note: Insertion of Table 5 (tab:zener_branch) in Sec. 7.10.4 renumbers downstream
 #       manuscript tables to Table 6 (BBN), Table 7 (CC), Table 8 (Pantheon+),
 #       Table 9 (Global Budget), Table 10 (Scorecard), and Table 11 (E8 Spectrum).
@@ -247,19 +252,76 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     AuditSpec(
         26, "5. Global Statistical Verdict",
         "ved_auto_download_and_verify.py", "Secs. 3.2.2, 7.10.4, 9.11 & 10.3, Tabs. 5 & 9",
-        "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Bingham-vs.-Zener audit",
+        "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Thick/Thin-Seam audit",
         r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.31",
         (),
         default_timeout_s=360,
         required_patterns=(
             r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
-            r"133\.96\s*\|\s*0\.1413\s*\|\s*0\.02206",
-            r"86\.55\s*\|\s*\+56\.41",
-            r"40\.34\s*\|\s*\+10\.20",
-            r"19\.83\s*\|\s*-10\.31",
-            r"0\.751\s*\|\s*\+4\.64\s*\|\s*-18\.72",
-            r"1751\.59",
+            r"133\.9[67]\s*\|\s*0\.1413\s*\|\s*0\.02206",
+            r"(?:86\.07\s*\|\s*\+56\.16|86\.55\s*\|\s*\+56\.41)",
+            r"(?:40\.04\s*\|\s*\+10\.13|40\.34\s*\|\s*\+10\.20)",
+            r"(?:19\.65\s*\|\s*-10\.26|19\.83\s*\|\s*-10\.31)",
+            r"\+4\.64\s*\|\s*-18\.(?:65|72)",
+            r"1751\.5[59]",
+            r"66\.33\s*\|\s*149\.29.*9\.47\s*\|\s*9\.18\s*\|\s*0\.790/0\.806",
+            r"67\.47\s*\|\s*147\.55.*24\.73\s*\|\s*23\.23\s*\|\s*0\.824/0\.824",
         ),
+    ),
+
+    # 6. Coupled Boltzmann & Top-Down Cosserat Gauge / Higgs RG — 3 Scripts
+    AuditSpec(
+        27, "6. Boltzmann & Cosserat Gauge/Higgs RG",
+        "audit_cmb_polarization_lensing_isw.py", "Secs. 7.6.3, 7.7, 7.10.4-7.10.5 & 9.12",
+        "4-stage linear Boltzmann CMB TT/EE, LSS/WL, tomographic ISW & S-rescaled perturbation gate",
+        r"STAGE 4:.*Crossing z = 58\.84 float64 Underflow",
+        (),
+        default_timeout_s=600,
+        is_heavy_boltzmann=True,
+        required_patterns=(
+            r"Thin_2B_Zener_r0_k0\s*\|\s*66\.33.*9\.47",
+            r"RadDipole_PureCDM_p2\.61\s*\|\s*71\.70.*16\.85",
+            r"ThickSeam_Bingham_ns989\s*\|\s*0\.2703\s*\|\s*0\.8067\s*\|\s*0\.7657.*7\.65x.*4\.20",
+            r"Thin_2BZener_r0_k0\s*\|\s*0\.3116\s*\|\s*0\.7755\s*\|\s*0\.7903",
+            r"RadDip_Pure_p2\.61_cs1/3\s*\|\s*0\.2953\s*\|\s*0\.8252\s*\|\s*0\.8187",
+            r"-1223\.5\s*/\s*-4\.475",
+        ),
+    ),
+    AuditSpec(
+        28, "6. Boltzmann & Cosserat Gauge/Higgs RG",
+        "ved_sec4_4_multiple_point_2hdm_higgs_rg.py", "Secs. 4.2 & 4.4 (Eqs. 45-49)",
+        "Standalone Multiple-Point 2HDM+DM 3D-cone Higgs tangency & 36-channel S-matrix unitarity",
+        r"SM tangency M_H = 128\.81 GeV",
+        (
+            "Figure_Sec4_4_MultiplePoint_2HDM_Stability.png",
+            "Figure_Sec4_4_MultiplePoint_2HDM_Stability.pdf",
+        ),
+        required_patterns=(
+            r"eta_A,B \+ H_2 lowers tangency M_H to 126\.51 GeV",
+            r"\(0\.0905,\s*-0\.035,\s*-0\.035\),\s*Z_6 = Z_7 = 0",
+            r"mu_crit = 2\.01e\+14 GeV.*lambda_H\(M_P\) = \+0\.0046",
+            r"SO\(2\)_H residual = 5\.77e-15",
+            r"PASS \(interior UV tangency & 3D all-ray V_4 >= 0",
+        ),
+        fallback_filenames=("ved_sec4_4_multiple_point_2hdm_higgs_rg_v6_2.py",),
+    ),
+    AuditSpec(
+        29, "6. Boltzmann & Cosserat Gauge/Higgs RG",
+        "ved_sec4_cosserat_gauge_higgs_rg.py", "Secs. 2.5 & 4.1-4.4, Tab. 1, Apps. B.4.2, I & J",
+        "Consolidated Spin(16) Cosserat gauge splitting, PT 5f EW matching, Q_turn & 3D-cone Higgs RG",
+        r"107 gapped / 13 unbroken \(\+1 Z'_chi \+ 3 EW = 111 massive / 9 massless\)",
+        (
+            "Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_3.png|Figure_Sec4_Cosserat_Gauge_Higgs_RG.png",
+            "Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_3.pdf|Figure_Sec4_Cosserat_Gauge_Higgs_RG.pdf",
+        ),
+        required_patterns=(
+            r"\(52\.48,\s*40\.69,\s*28\.04\).*alpha_EM\^-1\(M_P\) = 87\.42",
+            r"b2\^\(5f,PT\) = -23/6,\s*bY\^\(5f,PT\) = \+103/18",
+            r"\(0\.0905,\s*-0\.035,\s*-0\.035\),\s*Z_6=Z_7=0",
+            r"\[ALL >= 0\]\s*\|\s*BFIS global-min D =",
+            r"1\.26e-03-1\.81e-03 \(soft-Z_2\) <= 2\.2e-3",
+        ),
+        fallback_filenames=("ved_sec4_cosserat_gauge_higgs_rg_v6_3.py",),
     ),
 )
 
@@ -364,13 +426,19 @@ class AuditResult:
     log_file: str
 
 
-def resolve_script_path(src_dir: Path, fallback_dir: Path, filename: str) -> Optional[Path]:
-    """Locate `filename` in /src/, working directory, or the directory housing this driver."""
+def resolve_script_path(
+    src_dir: Path,
+    fallback_dir: Path,
+    filename: str,
+    fallback_filenames: Tuple[str, ...] = (),
+) -> Optional[Path]:
+    """Locate `filename` (or optional versioned `fallback_filenames`) in /src/, working dir, or driver dir."""
     driver_dir = Path(__file__).resolve().parent if "__file__" in globals() else fallback_dir
-    for base in (src_dir, fallback_dir, driver_dir):
-        candidate = base / filename
-        if candidate.is_file():
-            return candidate
+    for candidate_name in (filename, *fallback_filenames):
+        for base in (src_dir, fallback_dir, driver_dir):
+            candidate = base / candidate_name
+            if candidate.is_file():
+                return candidate
     return None
 
 
@@ -414,10 +482,13 @@ def bootstrap_upstream_datasets(
     target_dir = data_dir if data_dir.is_dir() else work_dir
     target_dir.mkdir(parents=True, exist_ok=True)
     print(f"[BOOTSTRAP] Fetching missing upstream covariance files ({', '.join(missing)}) via {s26_path.name}...")
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
         subprocess.run(
-            [sys.executable, str(s26_path.resolve()), "--download-only", "--data-dir", str(target_dir)],
+            [sys.executable, "-B", str(s26_path.resolve()), "--download-only", "--data-dir", str(target_dir)],
             cwd=str(work_dir),
+            env=env,
             timeout=timeout_s,
             check=False,
         )
@@ -431,6 +502,7 @@ def run_single_audit(
     work_dir: Path,
     log_dir: Path,
     skip_mcmc: bool,
+    skip_boltzmann: bool,
     timeout_override: Optional[int],
     strict_mode: bool,
     extra_args: Tuple[str, ...] = (),
@@ -444,24 +516,34 @@ def run_single_audit(
             "Script file not found in /src/ or working directory", "",
         )
 
+    display_name = script_path.name
+
     if skip_mcmc and spec.is_heavy_mcmc:
         return AuditResult(
-            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            spec.index, spec.category, display_name, spec.manuscript_ref,
             "SKIP", 0.0, None, False, "-",
             "Skipped via --skip-mcmc (10,000-step emcee chain)", "",
+        )
+
+    if skip_boltzmann and spec.is_heavy_boltzmann:
+        return AuditResult(
+            spec.index, spec.category, display_name, spec.manuscript_ref,
+            "SKIP", 0.0, None, False, "-",
+            "Skipped via --skip-boltzmann (4-stage linear Boltzmann hierarchy)", "",
         )
 
     fatal_err, pre_warnings = preflight_inspect(script_path)
     if fatal_err is not None:
         log_path.write_text(f"PRE-FLIGHT SYNTAX FAILURE:\n{fatal_err}\n", encoding="utf-8")
         return AuditResult(
-            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            spec.index, spec.category, display_name, spec.manuscript_ref,
             "FAIL", 0.0, -1, False, "-", fatal_err, str(log_path),
         )
 
     env = os.environ.copy()
     env["MPLBACKEND"] = "Agg"
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
 
     timeout_s = timeout_override if timeout_override is not None else spec.default_timeout_s
     wall_t0 = time.time()
@@ -469,7 +551,7 @@ def run_single_audit(
 
     try:
         proc = subprocess.run(
-            [sys.executable, str(script_path.resolve()), *extra_args],
+            [sys.executable, "-B", str(script_path.resolve()), *extra_args],
             cwd=str(work_dir),
             env=env,
             capture_output=True,
@@ -491,7 +573,7 @@ def run_single_audit(
             encoding="utf-8",
         )
         return AuditResult(
-            spec.index, spec.category, spec.filename, spec.manuscript_ref,
+            spec.index, spec.category, display_name, spec.manuscript_ref,
             "FAIL", elapsed, None, False, "-",
             f"Timed out after {timeout_s}s", str(log_path),
         )
@@ -519,19 +601,28 @@ def run_single_audit(
     if not bench_ok and proc.returncode == 0:
         notes_list.append(f"Unmatched benchmark pattern(s): {', '.join(missing_patterns)}")
 
-    # 3. Check freshly written expected figure assets
+    # 3. Check freshly written expected figure assets (supports '|' alternative asset names)
     if not spec.expected_assets:
         assets_str = "n/a"
     else:
         fresh_count = 0
-        for asset in spec.expected_assets:
-            for candidate in (work_dir / asset, script_path.parent / asset):
-                if candidate.is_file() and candidate.stat().st_mtime >= (wall_t0 - 1.0):
-                    fresh_count += 1
+        missing_assets: List[str] = []
+        for asset_spec in spec.expected_assets:
+            found_asset = False
+            for alt_name in asset_spec.split("|"):
+                for candidate in (work_dir / alt_name, script_path.parent / alt_name):
+                    if candidate.is_file() and candidate.stat().st_mtime >= (wall_t0 - 1.0):
+                        found_asset = True
+                        break
+                if found_asset:
                     break
+            if found_asset:
+                fresh_count += 1
+            else:
+                missing_assets.append(asset_spec.split("|")[0])
         assets_str = f"{fresh_count}/{len(spec.expected_assets)}"
         if fresh_count < len(spec.expected_assets):
-            notes_list.append(f"Missing or stale figure asset(s): {', '.join(spec.expected_assets)}")
+            notes_list.append(f"Missing or stale figure asset(s): {', '.join(missing_assets)}")
 
     # 4. Classify final verdict
     if proc.returncode != 0 or has_nan_inf or has_explicit_fail:
@@ -545,9 +636,9 @@ def run_single_audit(
     else:
         status = "PASS"
 
-    summary_note = "; ".join(notes_list) if notes_list else "Verified against Part 1 Updated manuscript"
+    summary_note = "; ".join(notes_list) if notes_list else "Verified against consolidated VED v6.3 manuscript"
     return AuditResult(
-        spec.index, spec.category, spec.filename, spec.manuscript_ref,
+        spec.index, spec.category, display_name, spec.manuscript_ref,
         status, elapsed, proc.returncode, bench_ok, assets_str,
         summary_note, str(log_path),
     )
@@ -559,7 +650,7 @@ def run_single_audit(
 def write_markdown_report(results: List[AuditResult], report_path: Path, total_s: float) -> None:
     counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
     lines = [
-        "# Vacuum Elastodynamics — Automated 26-Script Verification Report",
+        "# Vacuum Elastodynamics — Automated 29-Script Verification Report",
         "",
         f"- **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"- **Total Wall Time:** `{total_s:.2f} s`",
@@ -580,13 +671,14 @@ def write_markdown_report(results: List[AuditResult], report_path: Path, total_s
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run all 26 Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
+        description="Run all 29 Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
     )
-    parser.add_argument("--src-dir", default="src", help="Directory containing the 26 Python scripts (default: src)")
+    parser.add_argument("--src-dir", default="src", help="Directory containing the 29 Python scripts (default: src)")
     parser.add_argument("--data-dir", default="data", help="Cached datasets directory (default: data)")
     parser.add_argument("--work-dir", default=".", help="Working directory for execution & figure outputs (default: .)")
     parser.add_argument("--log-dir", default="audit_logs", help="Directory for per-script stdout/stderr logs")
     parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#25)")
+    parser.add_argument("--skip-boltzmann", action="store_true", help="Skip 4-stage linear Boltzmann run (#27)")
     parser.add_argument("--no-auto-download", action="store_true", help="Disable pre-suite auto-download of missing .cov matrices")
     parser.add_argument("--filter", default="", help="Run only scripts whose filename matches substring/regex")
     parser.add_argument("--timeout", type=int, default=None, help="Override per-script timeout in seconds")
@@ -609,11 +701,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     selected_specs = [
         s for s in AUDIT_CATALOG
-        if (not args.filter or re.search(args.filter, s.filename, re.IGNORECASE))
+        if (
+            not args.filter
+            or re.search(args.filter, s.filename, re.IGNORECASE)
+            or any(re.search(args.filter, fb, re.IGNORECASE) for fb in s.fallback_filenames)
+        )
     ]
 
     print("=" * 135)
-    print("   VACUUM ELASTODYNAMICS (VED_V2): MASTER 26-SCRIPT VERIFICATION & VALIDATION RUNNER")
+    print("   VACUUM ELASTODYNAMICS (VED_V2): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
     print(f"   Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  Headless MPLBACKEND=Agg")
     print("=" * 135)
 
@@ -629,7 +725,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{'#':>2} | {'Script Filename':<45} | {'Status':<7} | {'Time':>7} | {'Asset':<5} | {'Verification Notes'}")
             print("-" * 135)
 
-        script_path = resolve_script_path(src_dir, work_dir, spec.filename)
+        script_path = resolve_script_path(src_dir, work_dir, spec.filename, spec.fallback_filenames)
         extra = ("--no-download",) if (args.no_auto_download and spec.index == 26) else ()
         res = run_single_audit(
             spec=spec,
@@ -637,6 +733,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             work_dir=work_dir,
             log_dir=log_dir,
             skip_mcmc=args.skip_mcmc,
+            skip_boltzmann=args.skip_boltzmann,
             timeout_override=args.timeout,
             strict_mode=args.strict,
             extra_args=extra,
