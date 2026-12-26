@@ -1,4 +1,3 @@
-```python
 import re
 
 readme_prev = r"""# Vacuum Elastodynamics: Verification & Validation Suite
