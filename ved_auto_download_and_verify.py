@@ -128,7 +128,9 @@ def ensure_file(
     return primary_dst
 
 
-def load_pantheon_dataset(data_dir: Path, allow_download: bool = True) -> Tuple[Dict[str, np.ndarray], np.ndarray]:
+def load_pantheon_dataset(
+    data_dir: Path, allow_download: bool = True
+) -> Tuple[Dict[str, np.ndarray], np.ndarray]:
     """Pure-NumPy loader for Pantheon+SH0ES.dat and 1701x1701 STAT+SYS covariance."""
     dat_path = ensure_file((PANTHEON_DAT_FILE,), PANTHEON_DAT_URL, data_dir, allow_download)
     with open(dat_path, "r", encoding="utf-8") as fh:
@@ -204,7 +206,7 @@ def load_desi_dr2_gccomb(
 # =============================================================================
 # 2. EMBEDDED OBSERVATIONAL BENCHMARK COMPILATIONS (DESI TABLE IV, CC31, RSD9)
 # =============================================================================
-# DESI DR2 Table IV published rounded 13-bin summary (arXiv:2503.14738, Table IV):
+# DESI DR2 Table IV published 13-bin summary (arXiv:2503.14738, Table IV):
 # (z_eff, DM_over_rd, err_DM, DH_over_rd, err_DH, r_MH, DV_over_rd, err_DV)
 DESI_DR2_TABLE_IV = (
     (0.295, None, None, None, None, 0.0, 7.942, 0.075),
@@ -339,6 +341,7 @@ def build_branch_cosmology(
     """
     Constructs exact H(z), late-time matter+DE E_late^2(z) (for growth ODE), and branch
     densities (omega_m, omega_b, Omega_m_phys, Delta_Omega_pin, Delta_Omega_lat, w_eff_0).
+    Guarantees shape-preserving ndarray outputs on both scalar and 1D array redshift inputs.
     """
     h = h0_val / 100.0
     if seam == "planck":
@@ -360,6 +363,7 @@ def build_branch_cosmology(
     wcb = wm - OMEGA_NU_MASSIVE_0
     wb = wb_fixed if wb_fixed is not None else (ZETA_SAT * wcb)
     or_tot_zc = (OMEGA_R_PHYS / (h ** 2)) * ((1.0 + z_c) ** 4)
+    g_early_branch = G_EARLY if d_eff > 0.0 else 1.0
 
     def phys_norm(z):
         zp1 = 1.0 + np.asarray(z, dtype=float)
@@ -386,8 +390,8 @@ def build_branch_cosmology(
         w_eff_0 = -1.0
         drag_active = False
 
-        def de_term(z, sz):
-            return om_de_0 * np.ones_like(np.asarray(z, dtype=float))
+        def de_term(za, sz):
+            return np.full_like(za, om_de_0, dtype=float)
 
     elif de_mode == "exp_ungated":
         f_inf = float(np.exp(3.0 * alpha_w * I_INF))
@@ -398,8 +402,8 @@ def build_branch_cosmology(
         w_eff_0 = -1.0 + alpha_w
         drag_active = True
 
-        def de_term(z, sz):
-            return om_de_0 * np.exp(3.0 * alpha_w * eval_creep_integral(z)) + dom_lat * (1.0 - sz)
+        def de_term(za, sz):
+            return om_de_0 * np.exp(3.0 * alpha_w * eval_creep_integral(za)) + dom_lat * (1.0 - sz)
 
     elif de_mode == "exp_convex":
         om_de_0 = (1.0 - g_pol_0 * dens_0 - dom_pin * S_AT_0 - c_i * (1.0 - S_AT_0)) / S_AT_0
@@ -407,8 +411,8 @@ def build_branch_cosmology(
         w_eff_0 = -1.0 + alpha_w
         drag_active = True
 
-        def de_term(z, sz):
-            return sz * om_de_0 * np.exp(3.0 * alpha_w * eval_creep_integral(z)) + (1.0 - sz) * c_i
+        def de_term(za, sz):
+            return sz * om_de_0 * np.exp(3.0 * alpha_w * eval_creep_integral(za)) + (1.0 - sz) * c_i
 
     elif de_mode == "2bz":
         om_de_0 = 1.0 - g_pol_0 * dens_0 - dom_pin * S_AT_0
@@ -416,8 +420,8 @@ def build_branch_cosmology(
         w_eff_0 = -1.0 + ZETA_SAT * S_AT_0 * (r0_2bz / (1.0 + r0_2bz))
         drag_active = True
 
-        def de_term(z, sz):
-            return om_de_0 * ((1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * eval_creep_integral(z))) / (1.0 + r0_2bz))
+        def de_term(za, sz):
+            return om_de_0 * ((1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * eval_creep_integral(za))) / (1.0 + r0_2bz))
 
     else:
         raise ValueError(f"Unknown de_mode '{de_mode}'")
@@ -430,14 +434,17 @@ def build_branch_cosmology(
             cz = (d_eff * (1.0 - sz)) / (1.0 - d_eff * (1.0 - sz))
             gp = 1.0 + cz / np.hypot(1.0, pn / or_tot_zc)
         else:
-            gp = 1.0
+            gp = np.ones_like(za, dtype=float)
         e2 = gp * pn + dom_pin * sz * ((1.0 + za) ** 3) + de_term(za, sz)
         return h0_val * np.sqrt(np.maximum(e2, 1.0e-12))
 
     def E2_matter_de(z):
         za = np.asarray(z, dtype=float)
         sz = safe_sigmoid((Z_TRANS - za) / WIDTH)
-        gp = 1.0 + ((d_eff * (1.0 - sz)) / (1.0 - d_eff * (1.0 - sz)) if d_eff > 0.0 else 0.0)
+        if d_eff > 0.0:
+            gp = 1.0 + (d_eff * (1.0 - sz)) / (1.0 - d_eff * (1.0 - sz))
+        else:
+            gp = np.ones_like(za, dtype=float)
         e2_m = gp * om_phys_0 * ((1.0 + za) ** 3) + dom_pin * sz * ((1.0 + za) ** 3) + de_term(za, sz)
         return np.maximum(e2_m, 1.0e-12), gp
 
@@ -446,6 +453,7 @@ def build_branch_cosmology(
         "h_fast": (h0_val / B_VISC) if seam == "thick" else h0_val,
         "seam": seam,
         "de_mode": de_mode,
+        "g_early": g_early_branch,
         "om_phys_0": om_phys_0,
         "dom_pin": dom_pin,
         "dom_lat": dom_lat,
@@ -514,29 +522,43 @@ def solve_theta_locked_h0(
 # =============================================================================
 # 4. EISENSTEIN-HU TRANSFER + QUADRATIC-DRAG LINEAR GROWTH (S_8,WL & RSD9)
 # =============================================================================
-def eisenstein_hu_no_wiggle_T0(k_mpc_inv: np.ndarray, wm: float, wb: float) -> np.ndarray:
-    """Eisenstein & Hu (1998, ApJ 496, 605, Eqs. 26, 28-31) no-wiggle master transfer function."""
+def eisenstein_hu_no_wiggle_T0(
+    k_mpc_inv: np.ndarray, wm: float, wb: float, g_early_val: float = 1.0
+) -> np.ndarray:
+    """
+    Eisenstein & Hu (1998, ApJ 496, 605, Eqs. 26, 28-31) no-wiggle master transfer function
+    incorporating Epoch-I susceptibility horizon scaling (s_sound ~ g_early^-1/2, Gamma_eff ~ g_early^1/2 * wm).
+    """
     fb = wb / wm
     theta_27 = T_CMB_K / 2.7
-    s_mpc = 44.5 * np.log(9.83 / wm) / np.sqrt(1.0 + 10.0 * (wb ** 0.75))
+    s_mpc = 44.5 * np.log(9.83 / wm) / np.sqrt(1.0 + 10.0 * (wb ** 0.75)) / np.sqrt(g_early_val)
     alpha_gamma = 1.0 - 0.328 * np.log(431.0 * wm) * fb + 0.38 * np.log(22.3 * wm) * (fb ** 2)
-    gamma_eff = wm * (alpha_gamma + (1.0 - alpha_gamma) / (1.0 + (0.43 * k_mpc_inv * s_mpc) ** 4))
+    gamma_eff = np.sqrt(g_early_val) * wm * (
+        alpha_gamma + (1.0 - alpha_gamma) / (1.0 + (0.43 * k_mpc_inv * s_mpc) ** 4)
+    )
     q_eh = k_mpc_inv * (theta_27 ** 2) / gamma_eff
     l0 = np.log(2.0 * np.e + 1.8 * q_eh)
     c0 = 14.2 + 731.0 / (1.0 + 62.5 * q_eh)
     return l0 / (l0 + c0 * (q_eh ** 2))
 
 
-def raw_transfer_sigma8_sq(h0: float, wm: float, wb: float, n_s: float) -> float:
-    """Unnormalized primordial-A_s top-hat variance integral at R = 8 / h Mpc."""
+def raw_transfer_sigma8_sq(
+    h0: float, wm: float, wb: float, n_s: float, g_early_val: float = 1.0
+) -> float:
+    """Unnormalized primordial-A_s Poisson-inverted top-hat variance integral at R = 8 / h Mpc."""
     h = h0 / 100.0
     r_mpc = 8.0 / h
     k_grid = np.geomspace(1.0e-4, 25.0, 3001)
     lnk_grid = np.log(k_grid)
-    t0 = eisenstein_hu_no_wiggle_T0(k_grid, wm, wb)
+    t0 = eisenstein_hu_no_wiggle_T0(k_grid, wm, wb, g_early_val)
     kr = k_grid * r_mpc
     w_th = 3.0 * (np.sin(kr) - kr * np.cos(kr)) / (kr ** 3)
-    integrand = ((k_grid ** 4) / (wm ** 2)) * ((k_grid / 0.05) ** (n_s - 1.0)) * (t0 ** 2) * (w_th ** 2)
+    integrand = (
+        ((k_grid ** 4) / ((g_early_val * wm) ** 2))
+        * ((k_grid / 0.05) ** (n_s - 1.0))
+        * (t0 ** 2)
+        * (w_th ** 2)
+    )
     return float(simpson(integrand, x=lnk_grid))
 
 
@@ -548,6 +570,9 @@ def solve_growth_and_s8(E2_matter_de, meta: Dict, planck_growth_ref: Optional[Di
     """
     z_tab = np.concatenate([np.linspace(0.0, 5.0, 4000), np.geomspace(5.001, 1200.0, 4000)])
     e2_tab, gp_tab = E2_matter_de(z_tab)
+    e2_tab = np.broadcast_to(np.asarray(e2_tab, dtype=float), z_tab.shape)
+    gp_tab = np.broadcast_to(np.asarray(gp_tab, dtype=float), z_tab.shape)
+
     de2_dz = np.gradient(e2_tab, z_tab)
     dlnh_dlna_tab = -(1.0 + z_tab) * de2_dz / (2.0 * e2_tab)
     om_p = meta["om_phys_0"]
@@ -568,25 +593,17 @@ def solve_growth_and_s8(E2_matter_de, meta: Dict, planck_growth_ref: Optional[Di
     sol = solve_ivp(rhs, (x_i, 0.0), [a_i, a_i], t_eval=x_eval, rtol=1.0e-9, atol=1.0e-11)
 
     d_at_0 = float(sol.y[0, -1])
-    raw_var = raw_transfer_sigma8_sq(meta["h0"], meta["wm"], meta["wb"], meta["n_s"])
+    raw_var = raw_transfer_sigma8_sq(
+        meta["h0"], meta["wm"], meta["wb"], meta["n_s"], meta["g_early"]
+    )
 
     if planck_growth_ref is None:
         sigma8_eh = 0.8111
         sigma8_diff = 0.8111
     else:
         d_ratio = d_at_0 / planck_growth_ref["d_at_0"]
-        # For thick-seam, early source g_early*Om_phys/(p_c/(1-dom)) matches a_i normalization;
-        # rescale D(a=1) to physical matter delta_cb amplitude relative to Planck A_s
-        if meta["seam"] == "thick":
-            early_amp_factor = 1.0 / G_EARLY
-        else:
-            early_amp_factor = 1.0
-        sigma8_eh = 0.8111 * d_ratio * early_amp_factor * np.sqrt(raw_var / planck_growth_ref["raw_var"])
-        if meta["seam"] == "thick":
-            # Differential scaling anchored to Thick-Seam Bingham's 0.815 Boltzmann benchmark
-            sigma8_diff = 0.8150 * (d_at_0 / planck_growth_ref["d_thick_bingham"])
-        else:
-            sigma8_diff = 0.8111 * d_ratio
+        sigma8_eh = 0.8111 * d_ratio * np.sqrt(raw_var / planck_growth_ref["raw_var"])
+        sigma8_diff = 0.8111 * d_ratio
 
     s8_fac = float(np.sqrt(om_p / 0.3))
     s8_eh = sigma8_eh * s8_fac
@@ -626,12 +643,14 @@ def eval_bao_observables(Hz, rd_mpc: float, z_max: float = 2.5):
     def dv_rd(z):
         dm = dm_rd(z)
         dh = dh_rd(z)
-        return ((z * (dm ** 2) * dh) ** (1.0 / 3.0))
+        return (z * (dm ** 2) * dh) ** (1.0 / 3.0)
 
     return dm_rd, dh_rd, dv_rd
 
 
-def chi2_desi_dr2_gccomb(Hz, rd_mpc: float, z_vec: np.ndarray, y_vec: np.ndarray, qtys: List[str], cho_dr2) -> float:
+def chi2_desi_dr2_gccomb(
+    Hz, rd_mpc: float, z_vec: np.ndarray, y_vec: np.ndarray, qtys: List[str], cho_dr2
+) -> float:
     dm_rd, dh_rd, dv_rd = eval_bao_observables(Hz, rd_mpc)
     pred = np.empty_like(y_vec)
     for i, (zv, qname) in enumerate(zip(z_vec, qtys)):
@@ -736,13 +755,15 @@ def evaluate_branch_record(
     desi_gc: Tuple[np.ndarray, np.ndarray, List[str], Tuple],
     pl_ref: Optional[Dict],
     pl_growth_ref: Optional[Dict],
+    rd_table_iv_override: Optional[float] = None,
 ) -> Dict:
     Hz, E2_m, meta = build_branch_cosmology(
         h0_val, seam, de_mode, alpha_w, r0_2bz, z_c, om_pl_override, wb_fixed
     )
     z_v, y_v, qtys, cho_dr2 = desi_gc
     c_dr2_gc = chi2_desi_dr2_gccomb(Hz, rd_mpc, z_v, y_v, qtys, cho_dr2)
-    c_dr2_t4 = chi2_desi_dr2_table_iv(Hz, rd_mpc)
+    rd_t4 = rd_table_iv_override if rd_table_iv_override is not None else rd_mpc
+    c_dr2_t4 = chi2_desi_dr2_table_iv(Hz, rd_t4)
     c_1701, c_1580 = pan_eval.evaluate(Hz)
     c_cc31 = chi2_cc31(Hz)
     c_cal, dc_cal, sig_mu, sig_h0 = chi2_cepheid42_prior(h0_val)
@@ -825,16 +846,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         67.36, "planck", "lcdm", om_planck_override=0.3153, wb_fixed=0.02237
     )
     gr_pl_std = solve_growth_and_s8(E2_pl_std, meta_pl_std, None)
-    _, E2_tb_ref, meta_tb_ref = build_branch_cosmology(
-        73.61, "thick", "exp_ungated", alpha_w=-TAU_CRIT * DELTA_GEO
-    )
-    gr_tb_tmp = solve_growth_and_s8(
-        E2_tb_ref, meta_tb_ref, {"d_at_0": gr_pl_std["d_at_0"], "raw_var": gr_pl_std["raw_var"], "d_thick_bingham": 1.0}
-    )
     pl_growth_ref = {
         "d_at_0": gr_pl_std["d_at_0"],
         "raw_var": gr_pl_std["raw_var"],
-        "d_thick_bingham": gr_tb_tmp["d_at_0"],
     }
 
     # -------------------------------------------------------------------------
@@ -857,19 +871,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             ("Thick-Seam Zener (+z/2)", +0.5 * ZETA_SAT),
             ("Thick-Seam Zener (+z)", +1.0 * ZETA_SAT),
         )
-        print("=" * 136)
+        print("=" * 138)
         print("SECTION A: UNIFIED THETA_*-LOCKED THICK-SEAM AUDIT (mode=eq134, r_d^Planck = 147.09 Mpc)")
-        print("-" * 136)
+        print("-" * 138)
         print(
             f"{'Branch':<24} | {'w_eff(0)':>8} | {'dOm_p':>6} | {'H_fast':>6} | {'H_0':>5} | "
             f"{'r_d':>6} | {'omega_m':>7} | {'omega_b':>7} | {'DR2_GC':>6} | {'dDR2':>6} | "
             f"{'chi2_1701':>9} | {'d1580':>6} | {'Net_dChi2':>9} | {'S8_EH/diff':>10}"
         )
-        print("-" * 136)
-        for bname, aw in [
-            ("Planck 2018 LCDM", None),
-            *thick_specs_u,
-        ]:
+        print("-" * 138)
+        for bname, aw in [("Planck 2018 LCDM", None), *thick_specs_u]:
             if aw is None:
                 rec = pl_u
             else:
@@ -902,9 +913,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     rd_scale_15 = RD_PLANCK_REF / rd_pl_sh_15
 
     if args.mode in ("all", "convex"):
-        print("\n" + "=" * 136)
+        print("\n" + "=" * 138)
         print("SECTION B: CONVEX-GATED THICK-SEAM ZENER AUDIT (mode=convex, Delta_Omega_lat = +0.0489 > 0)")
-        print("-" * 136)
+        print("-" * 138)
         for cname, aw in (
             ("Convex Zener (+z/2)", +0.5 * ZETA_SAT),
             ("Convex Zener (+z)", +1.0 * ZETA_SAT),
@@ -917,17 +928,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
             mc = rec_c["meta"]
             print(
-                f"{cname:<22} | dOm_lat={mc['dom_lat']:+.4f} | H_fast={mc['h_fast']:.2f}->H0={mc['h0']:.2f} | "
+                f"{cname:<22} | dOm_lat={mc['dom_lat']:+.4f} | H_fast={mc['h_fast']:.2f} | H0={mc['h0']:.2f} | "
                 f"r_d={rec_c['rd']:.2f} | DR2_TabIV={rec_c['c_dr2_t4']:.2f} | DR2_GCcomb={rec_c['c_dr2_gc']:.2f} "
                 f"({rec_c['dc_dr2']:+.2f}) | Pan+ d1580={rec_c['dc_1580']:+.2f} [{rec_c['c_1701']:.2f}] | "
-                f"Sub(Ceph+CC+RSD)={rec_c['sub_non_bp']:+.2f} | Net dChi2={rec_c['net_dc']:+.2f}"
+                f"Sub_3P={rec_c['sub_non_bp']:+.2f} | Net_dChi2={rec_c['net_dc']:+.2f}"
             )
 
     # -------------------------------------------------------------------------
     # SECTION C: COMPLETE TABLE 5 MULTI-PROBE AUDIT (POPULATING ALL THIN-SEAM CELLS)
     # -------------------------------------------------------------------------
     if args.mode in ("all", "eq134", "table5"):
-        # Solve Thin-Seam theta_*-locked poles directly from first-principles quadrature
         thin_defs = (
             ("Thin-Seam 2B Zener (r0=1)", "2bz", 1.0, None),
             ("Thin-Seam 2B Zener (rI=1)", "2bz", R0_PRIMORDIAL_EQUIP, None),
@@ -935,15 +945,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             ("Thin-Seam 2BZ BBN (k=1)", "2bz", 1.0, 0.02237),
         )
         thin_records: List[Dict] = []
-        print("\n" + "=" * 136)
+        print("\n" + "=" * 138)
         print("SECTION C: THIN-SEAM FLOOR & TABLE 5 COMPLETION AUDIT (FULL PANTHEON+ & 5-PROBE NET DELTA CHI^2)")
-        print("-" * 136)
+        print("-" * 138)
         print(
             f"{'Branch':<25} | {'w_DE(0)':>7} | {'H_0':>5} | {'r_d':>6} | {'wm':>6} | {'wb':>7} | "
             f"{'DR2_T4':>6} | {'DR2_GC':>6} | {'S8_EH/diff':>11} | {'CC31':>5} | "
             f"{'d1580':>6} | {'chi2_1701':>9} | {'Sub_3P':>7} | {'Net_dChi2':>9}"
         )
-        print("-" * 136)
+        print("-" * 138)
         for tname, dmode, r0v, wb_fix in thin_defs:
             h0_t = solve_theta_locked_h0(th_pl_15, "thin", dmode, r0_2bz=r0v, z_c=1.5e6, wb_fixed=wb_fix)
             _, _, rd_t_sh, _, _ = compute_horizons_and_theta(
@@ -952,6 +962,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             rec_t = evaluate_branch_record(
                 tname, h0_t, rd_t_sh * rd_scale_15, "thin", dmode, 0.0, r0v,
                 1.5e6, 0.3153, wb_fix, pan_eval, desi_pack, pl_t5, pl_growth_ref,
+                rd_table_iv_override=rd_t_sh,
             )
             thin_records.append(rec_t)
             mt = rec_t["meta"]
@@ -964,30 +975,33 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{rec_t['net_dc']:+9.2f}"
             )
 
-        # Evaluate canonical Table 5 Thick-Seam anchor poles (73.61/132.30, 72.84/133.28, 72.31/133.96)
+        # Canonical Table 5 Thick-Seam anchor poles (73.61/132.30, 72.84/133.28, 72.31/133.96)
         thick_t5_anchors = (
             ("Thick-Seam Bingham", 75.6129 * B_VISC, 132.30, -TAU_CRIT * DELTA_GEO, -15.30),
             ("Thick-Seam Zener (+z/2)", 72.8380, 133.28, +0.5 * ZETA_SAT, -16.02),
             ("Thick-Seam Zener (+z)", 72.3070, 133.96, +1.0 * ZETA_SAT, -14.48),
         )
-        thick_t5_recs: List[Dict] = []
-        print("\n" + "=" * 136)
+        print("\n" + "=" * 138)
         print("SECTION D: TABLE 5 CANONICAL ANCHOR SUMMARY (Om_Planck = 0.3153, r_d^Planck = 147.09 Mpc)")
-        print("-" * 136)
+        print("-" * 138)
+        print(
+            f"{'Branch':<24} | {'w_eff(0)':>8} | {'dOm_p':>6} | {'H_fast':>6} | {'H_0':>5} | "
+            f"{'r_d':>6} | {'omega_m':>7} | {'omega_b':>7} | {'DR2_GC':>6} | {'dDR2':>6} | "
+            f"{'chi2_1701':>9} | {'d1580':>6} | {'Net_Tab9':>8} | {'Net_Live':>8}"
+        )
+        print("-" * 138)
         for aname, h0_a, rd_a, aw_a, sub_tab9 in thick_t5_anchors:
             rec_a = evaluate_branch_record(
                 aname, h0_a, rd_a, "thick", "exp_ungated", aw_a, 0.0,
                 1.5e6, 0.3153, None, pan_eval, desi_pack, pl_t5, pl_growth_ref,
             )
-            thick_t5_recs.append(rec_a)
             ma = rec_a["meta"]
             net_tab9 = rec_a["dc_dr2"] + rec_a["dc_1580"] + sub_tab9
             print(
-                f"{aname:<24} | {ma['w_eff_0']:7.4f} | {ma['dom_pin']:6.4f} | "
-                f"{ma['h_fast']:5.2f} -> {ma['h0']:5.2f} | {rec_a['rd']:6.2f} | "
-                f"{ma['wm']:6.4f} | {ma['wb']:7.5f} | {rec_a['c_dr2_gc']:6.2f} | {rec_a['dc_dr2']:+6.2f} | "
-                f"Pan+ {rec_a['dc_1580']:+5.2f} [{rec_a['c_1701']:.2f}] | "
-                f"Net(Tab9-sub)={net_tab9:+.2f} (live-sub={rec_a['net_dc']:+.2f})"
+                f"{aname:<24} | {ma['w_eff_0']:8.4f} | {ma['dom_pin']:6.4f} | "
+                f"{ma['h_fast']:6.2f} | {ma['h0']:5.2f} | {rec_a['rd']:6.2f} | "
+                f"{ma['wm']:7.4f} | {ma['wb']:7.5f} | {rec_a['c_dr2_gc']:6.2f} | {rec_a['dc_dr2']:+6.2f} | "
+                f"{rec_a['c_1701']:9.2f} | {rec_a['dc_1580']:+6.2f} | {net_tab9:+8.2f} | {rec_a['net_dc']:+8.2f}"
             )
 
         # Ready-to-paste populated LaTeX rows for Table 5 Rows 5 & 6 + Footnote '*'
@@ -1001,9 +1015,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         sub_2b_lo = min(r_2b_i["sub_non_bp"], r_2b_0["sub_non_bp"])
         sub_2b_hi = max(r_2b_i["sub_non_bp"], r_2b_0["sub_non_bp"])
 
-        print("\n" + "=" * 136)
+        print("\n" + "=" * 138)
         print("POPULATED LATEX SNIPPET FOR TABLE 5 (ROWS 5-6 & FOOTNOTE '*' SUB-TOTALS):")
-        print("-" * 136)
+        print("-" * 138)
         print(
             r"\textbf{Thin-Seam 2B Zener ($[r_{\text{I}}\!=\!1, r_0\!=\!1]$)} & "
             r"\textbf{$-0.931\text{ to }{-0.922}$} & "
@@ -1035,7 +1049,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"Thin-Seam Pure Elastic = {r_el['sub_non_bp']:+.2f} "
             f"(dChi2_cal = {r_el['dc_cal']:+.2f}, dChi2_CC = {r_el['dc_cc']:+.2f}, dChi2_RSD = {r_el['dc_rsd']:+.2f})."
         )
-        print("=" * 136)
+        print("=" * 138)
 
     return 0
 
