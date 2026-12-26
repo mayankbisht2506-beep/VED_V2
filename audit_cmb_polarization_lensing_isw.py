@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
 VED Validation Suite — Consolidated 4-Stage Linear Boltzmann, CMB, LSS & ISW Audit
-(`audit_cmb_polarization_lensing_isw.py` — Synchronized with Manuscript v6.3 / v6.4)
+(`audit_cmb_polarization_lensing_isw.py` — Synchronized with Manuscript v6.6)
 
 Self-contained Python verification module consolidating the 3-part Boltzmann suite and
 standalone CMB/ISW/Thin-Seam cross-check on the r_d^{Planck} = 147.09 Mpc reference grid:
   Stage 1 (`--stage bg`):
-    1) Coupled FLRW background across Planck 2018 LCDM, Static Thick-Seam (Bingham & Zener),
+    1) Coupled FLRW background across Planck 2018 LCDM, Static Thick-Seam (Bingham, Zener Half & Full),
        Hashin-Shtrikman Thin-Seam Floor (Two-Branch Zener [r0=1, rI=1, BBN] & Pure Elastic w=-1),
        and Pre-Recombination Radiation-Dipole Unpinning (with post-BBN z_c = 1.5e6, G_BBN = G_0);
     2) Cached Peebles 3-level non-equilibrium H + He II Saha recombination (Radau stiff solver);
-    3) Planck PR4 bare & Xe-dressed opacity-rate shifts, visibility width, Kaiser Silk-damping,
+    3) Planck PR4 fixed-Yp bare & Xe-dressed net opacity-rate shifts, visibility width, Kaiser Silk-damping,
        13-bin DESI DR2 Table IV BAO chi^2, and strict k = 0 integer-p BBN D/H obstruction check.
   Stage 2 (`--stage cmb`):
     1) Conformal-Newtonian linear Boltzmann hierarchy (z in [1.5e6, 220], l_max = 10) with
-       exact Ma-Bertschinger adiabatic ICs, Eq. (122) differential susceptibility chi_diff(z),
+       exact Ma-Bertschinger adiabatic ICs, Eq. (99) differential susceptibility chi_diff(z),
        and non-singular (Dhat_pol, Qhat_pol) fluid variables;
     2) Seljak-Zaldarriaga line-of-sight spherical-Bessel D_ell^TT and D_ell^EE projection.
   Stage 3 (`--stage lss`):
@@ -87,15 +87,15 @@ RD_PLANCK_REF = 147.09                        # Planck 2018 BAO drag horizon [Mp
 ALPHA_IR_INV = 137.035999                     # Frozen Thomson fine-structure anchor (Eq. 43)
 
 P_C = 0.311608
-ZETA_SAT = (1.0 / (2.0 * math.pi)) * (1.0 - 2.0 / ALPHA_IR_INV)  # 0.1568321
-DELTA_OMEGA = ZETA_SAT / 3.0                                      # 0.0522774
-Y_MAX = 0.418 / 2.0                                               # 0.2090
-DELTA_GEO = 0.225
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)                             # 0.177975
-G_EARLY_RATIO = 1.0 / (1.0 - DELTA_EFF)                           # 1.216508
+ZETA_SAT = (1.0 / (2.0 * math.pi)) * (1.0 - 2.0 / ALPHA_IR_INV)  # 0.1568321 (Eq. 51)
+DELTA_OMEGA = ZETA_SAT / 3.0                                      # 0.0522774 (Eq. 81)
+Y_MAX = 0.418 / 2.0                                               # 0.2090    (Eq. 15)
+DELTA_GEO = 0.225                                                 # sin(theta_C) (Eq. 74)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)                             # 0.177975  (Eq. 75)
+G_EARLY_RATIO = 1.0 / (1.0 - DELTA_EFF)                           # 1.216508  (Eq. 76)
 CHI_EARLY = G_EARLY_RATIO - 1.0                                   # 0.216508
-Z_TRANS = (2.0 * (1.0 - P_C) / P_C) ** (1.0 / 3.0) - 1.0          # 0.640914 (Eq. 11)
-DZ_TRANS = 0.082
+Z_TRANS = (2.0 * (1.0 - P_C) / P_C) ** (1.0 / 3.0) - 1.0          # 0.640914  (Eq. 14)
+DZ_TRANS = 0.082                                                  # Jacobian width (Eq. 112)
 
 # Precompute exact Fermi-Dirac massive-neutrino table (1 massive state, m_nu = 0.06 eV)
 _XS_FD = np.linspace(1e-3, 45.0, 3000)
@@ -107,7 +107,7 @@ _FD_TAB = np.array([
 ])
 T_NU0_EV = (4.0 / 11.0) ** (1.0 / 3.0) * T_CMB_K * (KB_JK / EV_J)
 Y_NU0 = 0.06 / T_NU0_EV
-OMEGA_NU_0 = float(OMEGA_NU_1 * np.interp(Y_NU0, _Y_TAB, _FD_TAB))  # 0.0006445
+OMEGA_NU_0 = float(OMEGA_NU_1 * np.interp(Y_NU0, _Y_TAB, _FD_TAB))  # 0.0006476
 
 # Official 13-Bin DESI DR2 BAO Dataset (Table IV, Phys. Rev. D 112, 083515)
 DESI_DR2_BINS = [
@@ -142,7 +142,7 @@ def fd_massive_nu_ratio(y):
 
 
 def sigmoid_jam(z):
-    """Percolation jamming profile S(z) in [0, 1] centered at z_trans = 0.640914."""
+    """Percolation jamming profile S(z) in [0, 1] centered at z_trans = 0.640914 (Eq. 14)."""
     arg = np.clip((np.asarray(z, dtype=float) - Z_TRANS) / DZ_TRANS, -500.0, 500.0)
     return 1.0 / (1.0 + np.exp(arg))
 
@@ -158,7 +158,7 @@ def sigmoid_jam_exact_float(z):
 
 
 def macro_viscosity_eta(z):
-    """Zero-parameter inter-grain macroscopic viscosity trajectory Eq. (121)."""
+    """Zero-parameter inter-grain macroscopic viscosity trajectory Eq. (98)."""
     Sz = sigmoid_jam(z)
     term = math.sqrt(P_C) * (1.0 - Sz) - math.sqrt(P_C - ZETA_SAT) * Sz
     return P_C - (term ** 2)
@@ -279,7 +279,7 @@ class CosmologyModel:
 
     def has_positive_backbone_enthalpy(self):
         """
-        Manuscript v6.3 / v6.4 Section 7.7 Eq. (121) Guard:
+        Manuscript v6.6 Section 7.7 Eq. (98) Guard:
         Post-jamming quadratic perturbation drag eta_macro(z) requires positive late-time luminal
         backbone enthalpy W_bg > 0 (rho_pin > 0 or rho_rel > 0 / dynamic w != -1). On Planck LCDM
         and on pure elastic w = -1 branches with W_bg == 0, eta_macro == 0 identically.
@@ -331,7 +331,7 @@ class CosmologyModel:
         return self.chi_raw_unsat(zv) / np.sqrt(1.0 + x_bi ** 2)
 
     def chi_diff(self, z):
-        """Exact Eq. (122) Legendre-conjugate differential susceptibility d(rho_pol)/d(rho_phys)."""
+        """Exact Eq. (99) Legendre-conjugate differential susceptibility d(rho_pol)/d(rho_phys)."""
         zv = np.asarray(z, dtype=float)
         if self.chi_mode == "none":
             return np.zeros_like(zv)
@@ -539,7 +539,7 @@ def evaluate_bg_and_bao(model, z_star_ref=1089.90, z_drag_ref=1059.855):
 
 
 def build_reference_models():
-    """Constructs Planck 2018 LCDM, Thick-Seam, Thin-Seam Floor (v6.3/v6.4), and Pre-Recombination Unpinning models."""
+    """Constructs Planck 2018 LCDM, Thick-Seam, Thin-Seam Floor (Sec. 7.10.4), and Pre-Recombination Unpinning (Sec. 7.10.5) models."""
     planck = CosmologyModel(
         "Planck18_LCDM", h=0.6736, omega_m=0.3153 * (0.6736 ** 2),
         omega_b=0.02237, chi_mode="none", y_he=Y_HE_PLANCK,
@@ -560,7 +560,20 @@ def build_reference_models():
             chi_mode="thick_seam", z_c=1.5e6, delta_omega_jam=DELTA_OMEGA,
             alpha_w=-(1.0 / (2.0 * math.pi)) * DELTA_GEO, convex_gate=False,
         )
-    m_bing = build_bingham(brentq(lambda h: evaluate_bg_and_bao(build_bingham(h), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78))
+    m_bing = build_bingham(
+        brentq(lambda h: evaluate_bg_and_bao(build_bingham(h), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78)
+    )
+
+    def build_zener_half(h):
+        wm = P_C * ((h / math.sqrt(1.0 - DELTA_OMEGA)) ** 2) / G_EARLY_RATIO
+        return CosmologyModel(
+            "VED_ThickSeam_ZenerHalf", h=h, omega_m=wm, omega_b=ZETA_SAT * (wm - OMEGA_NU_BENCH),
+            chi_mode="thick_seam", z_c=1.5e6, delta_omega_jam=DELTA_OMEGA,
+            alpha_w=0.5 * ZETA_SAT, convex_gate=False,
+        )
+    m_zhalf = build_zener_half(
+        brentq(lambda h: evaluate_bg_and_bao(build_zener_half(h), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78)
+    )
 
     def build_zener_full(h, convex=False, label="VED_ThickSeam_ZenerFull"):
         wm = P_C * ((h / math.sqrt(1.0 - DELTA_OMEGA)) ** 2) / G_EARLY_RATIO
@@ -569,10 +582,17 @@ def build_reference_models():
             chi_mode="thick_seam", z_c=1.5e6, delta_omega_jam=DELTA_OMEGA,
             alpha_w=ZETA_SAT, convex_gate=convex,
         )
-    m_zfull = build_zener_full(brentq(lambda h: evaluate_bg_and_bao(build_zener_full(h, False), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78), False)
-    m_zconv = build_zener_full(brentq(lambda h: evaluate_bg_and_bao(build_zener_full(h, True, "VED_ThickSeam_ZenerConv"), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78), True, "VED_ThickSeam_ZenerConv")
+    m_zfull = build_zener_full(
+        brentq(lambda h: evaluate_bg_and_bao(build_zener_full(h, False), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78),
+        False,
+    )
+    m_zconv = build_zener_full(
+        brentq(lambda h: evaluate_bg_and_bao(build_zener_full(h, True, "VED_ThickSeam_ZenerConv"), z_drag_ref=z_drag_cal)["theta_star"] - THETA_STAR_TARGET, 0.68, 0.78),
+        True,
+        "VED_ThickSeam_ZenerConv",
+    )
 
-    # Hashin-Shtrikman Thin-Seam Floor (chi_g = 0, Delta_Omega_pin = 0, Om_m0 = p_c = 0.311608; Manuscript Sec. 7.12.4)
+    # Hashin-Shtrikman Thin-Seam Floor (chi_g = 0, Delta_Omega_pin = 0, Om_m0 = p_c = 0.311608; Manuscript Sec. 7.10.4)
     def build_thin(h, label, tb_mode=None, wb_override=None):
         wm = P_C * (h ** 2)
         wb = wb_override if wb_override is not None else (ZETA_SAT * (wm - OMEGA_NU_BENCH))
@@ -597,7 +617,7 @@ def build_reference_models():
         "Thin_PureElastic_wm1", None,
     )
 
-    # Pre-Recombination Radiation-Dipole Unpinning Diagnostics (post-BBN z_c = 1.5e6, G_BBN = G_0; Manuscript Sec. 7.12.5)
+    # Pre-Recombination Radiation-Dipole Unpinning Diagnostics (post-BBN z_c = 1.5e6, G_BBN = G_0; Manuscript Sec. 7.10.5)
     def build_rad_pin(p_exp):
         return CosmologyModel(
             "RadDipole_PinEq_p2.38", h=0.7170, omega_m=0.1518, omega_b=0.02250,
@@ -625,12 +645,15 @@ def build_reference_models():
             chi_mode="rad_dipole", dipole_power=2.0, z_c=1.5e6, pre_eq_pin_frac=DELTA_OMEGA,
             alpha_w=0.5 * ZETA_SAT, convex_gate=True,
         )
-    m_rad_n2 = build_rad_n2(brentq(lambda h: evaluate_bg_and_bao(build_rad_n2(h), z_drag_ref=z_drag_cal)["theta_star"] - theta_pl_grid, 0.66, 0.77))
+    m_rad_n2 = build_rad_n2(
+        brentq(lambda h: evaluate_bg_and_bao(build_rad_n2(h), z_drag_ref=z_drag_cal)["theta_star"] - theta_pl_grid, 0.66, 0.77)
+    )
 
     return {
         "z_drag_cal": z_drag_cal, "theta_target": theta_pl_grid,
         "p_pin": p_pin, "p_pure": p_pure,
-        "planck": planck, "bingham": m_bing, "zener_full": m_zfull, "zener_conv": m_zconv,
+        "planck": planck, "bingham": m_bing, "zener_half": m_zhalf,
+        "zener_full": m_zfull, "zener_conv": m_zconv,
         "thin_r0": m_thin_r0, "thin_rI": m_thin_rI, "thin_bbn": m_thin_bbn, "thin_w1": m_thin_w1,
         "rad_pin": m_rad_pin, "rad_pure": m_rad_pure, "rad_n2": m_rad_n2,
     }
@@ -642,20 +665,20 @@ def run_stage_bg(suite):
     rec_pl = solve_peebles_recombination(planck)
     bg_pl = evaluate_bg_and_bao(planck, z_drag_ref=zd)
     ell_D_pl = bg_pl["chi_star_Mpc"] / rec_pl["r_D_Mpc"]
-    bare_rate_pl = planck.omega_b * (1.0 - planck.y_he) / planck.H_si(1089.90)
+    bare_rate_pl_fixed_yp = planck.omega_b / planck.H_si(1089.90)
 
-    print("=" * 126)
+    print("=" * 136)
     print(f"STAGE 1: Coupled FLRW Background, Peebles Recombination & 13-Bin DESI DR2 Table IV BAO (r_d^Pl = 147.09 Mpc, z_d = {zd:.3f})")
-    print("=" * 126)
+    print("=" * 136)
     hdr = (
         f"{'Model':26s} | {'H0':5s} | {'wm':6s} | {'wb':7s} | {'BBN_DH':7s} | {'rd':6s} | "
-        f"{'h*rd':6s} | {'t0':5s} | {'DR2_13':6s} | {'dXe%':6s} | {'dk_b/H%':7s} | {'dl_Dv%':6s} | {'Drag':4s}"
+        f"{'h*rd':6s} | {'t0':5s} | {'DR2_13':6s} | {'dXe%':6s} | {'dk_b/H%':7s} | {'dk_net%':7s} | {'dl_Dv%':6s} | {'Drag':4s}"
     )
     print(hdr)
     print("-" * len(hdr))
 
     keys = (
-        "planck", "bingham", "zener_full", "zener_conv",
+        "planck", "bingham", "zener_half", "zener_full", "zener_conv",
         "thin_r0", "thin_rI", "thin_bbn", "thin_w1",
         "rad_pin", "rad_pure", "rad_n2",
     )
@@ -665,21 +688,25 @@ def run_stage_bg(suite):
         rec = solve_peebles_recombination(m)
         ell_D = bg["chi_star_Mpc"] / rec["r_D_Mpc"]
         dxe = 100.0 * (rec["Xe_1089"] / rec_pl["Xe_1089"] - 1.0)
-        dk_b = 100.0 * ((m.omega_b * (1.0 - m.y_he) / m.H_si(1089.90)) / bare_rate_pl - 1.0)
+        dk_b = 100.0 * ((m.omega_b / m.H_si(1089.90)) / bare_rate_pl_fixed_yp - 1.0)
+        dk_net = 100.0 * ((1.0 + dk_b / 100.0) * (1.0 + dxe / 100.0) - 1.0)
         dld = 100.0 * (ell_D / ell_D_pl - 1.0)
         dh_sig = evaluate_bbn_dh_sigma(m.omega_b)
         drag_str = "ON" if m.has_positive_backbone_enthalpy() else "OFF"
         print(
             f"{m.name:26s} | {m.H0:5.2f} | {m.omega_m:6.4f} | {m.omega_b:7.5f} | {dh_sig:+6.2f}s | "
             f"{bg['rd_Mpc']:6.2f} | {bg['h_rd_Mpc']:6.2f} | {bg['t0_Gyr']:5.2f} | "
-            f"{bg['chi2_DR2_13']:6.2f} | {dxe:+6.2f} | {dk_b:+7.2f} | {dld:+6.2f} | {drag_str:>4s}"
+            f"{bg['chi2_DR2_13']:6.2f} | {dxe:+6.2f} | {dk_b:+7.2f} | {dk_net:+7.2f} | {dld:+6.2f} | {drag_str:>4s}"
         )
 
-    print("  [Column Note] dk_b/H% = delta[wb(1-Yp)/H(1089.9)] (fixed-wm scaling = -7.31%; Xe-dressed net dkappa/H = -4.01% on Bingham); dl_Dv% = vis-weighted Peebles ell_D.")
+    print(
+        "  [Column Note] dk_b/H% = fixed-(Yp,Xe) delta[wb/H(1089.9)] (-7.31% at fixed wm; -8.14% at rounded Table 5 wm); "
+        "dk_net% = Xe-dressed net delta[dkappa/H] (-4.00% Bingham; -4.57% to -5.00% Zener)."
+    )
     chig_bbn = float(suite["bingham"].chi_g(1.0e8))
     print(f"  [Post-BBN Saturation Check] z_c = {suite['bingham'].z_c:.1e} -> chi_g(z_BBN = 1e8) = {chig_bbn:.2e} (G_BBN == G_0 preserved).")
 
-    print("\n--- Strict k = 0 Integer-Exponent (p in {1, 2, 3}) BBN D/H Obstruction Check (Sec. 7.12.5) ---")
+    print("\n--- Strict k = 0 Integer-Exponent (p in {1, 2, 3}) BBN D/H Obstruction Check (Sec. 7.10.5) ---")
     Om_b4 = P_C / G_EARLY_RATIO
     th_pl = suite["theta_target"]
     int_cases = [
@@ -712,7 +739,7 @@ def run_stage_bg(suite):
 def _compute_early_closure_profiles(model, x, a, z, H100_2, wc0, wb0, wg0, wnu0):
     """
     Analytic subtraction-free early-universe profiles (z >= 220, S(z) == 0) for:
-      (a) Eq. (122) Legendre-conjugate bulk polarization (`dielectric_eq122`):
+      (a) Eq. (99) Legendre-conjugate bulk polarization (`dielectric_eq99`):
           chi_diff(z), d ln(1 + chi_diff)/d ln a, and ponderomotive gradient coupling;
       (b) Non-singular (`Dhat_pol`, `Qhat_pol`) fluid variables (`fluid`):
           What_pol = 1.5*H100^2 * a^2*(rho_pol + P_pol), two_plus_3ca2 = 1 - d ln(What_pol)/d ln a,
@@ -840,7 +867,7 @@ def integrate_boltzmann_los(k_arr, bg, pol_closure="none", cs2_base=1.0, lmax=10
     """
     Integrates conformal-Newtonian linear Boltzmann hierarchy across z in [1.5e6, 220] with:
       1) Exact Ma-Bertschinger adiabatic super-horizon ICs normalized to R_prim = 1;
-      2) Exact Eq. (122) differential susceptibility & ponderomotive conservation (`dielectric_eq122`);
+      2) Exact Eq. (99) differential susceptibility & ponderomotive conservation (`dielectric_eq99`);
       3) Non-singular (Dhat_pol, Qhat_pol) fluid variables free of 1/(1 + w_pol) division (`fluid`).
     """
     Nk = len(k_arr)
@@ -866,8 +893,10 @@ def integrate_boltzmann_los(k_arr, bg, pol_closure="none", cs2_base=1.0, lmax=10
     gvis_arr = bg["g_vis"]
     N_s = len(bg["x"])
 
+    is_diel = pol_closure in ("dielectric_eq99", "dielectric_eq122")
+
     a0, calH0, eta0 = a_arr[0], calH_arr[0], eta_arr[0]
-    gm0 = (1.0 + cdiff_arr[0]) if pol_closure == "dielectric_eq122" else 1.0
+    gm0 = (1.0 + cdiff_arr[0]) if is_diel else 1.0
     rc0, rb0 = 1.5 * H100_2 * gm0 * (wc0 / a0), 1.5 * H100_2 * gm0 * (wb0 / a0)
     rg0, rnu0 = 1.5 * H100_2 * gm0 * (wg0 / (a0 ** 2)), 1.5 * H100_2 * gm0 * (wnu0 / (a0 ** 2))
     What0 = What_arr[0] if pol_closure == "fluid" else 0.0
@@ -917,7 +946,7 @@ def integrate_boltzmann_los(k_arr, bg, pol_closure="none", cs2_base=1.0, lmax=10
         a = a_arr[i_step]
         calH = calH_arr[i_step]
         eta = eta_arr[i_step]
-        gm = (1.0 + cdiff_arr[i_step]) if pol_closure == "dielectric_eq122" else 1.0
+        gm = (1.0 + cdiff_arr[i_step]) if is_diel else 1.0
         rc, rb = 1.5 * H100_2 * gm * (wc0 / a), 1.5 * H100_2 * gm * (wb0 / a)
         inv_a2 = 1.0 / (a * a)
         rg, rnu = 1.5 * H100_2 * gm * wg0 * inv_a2, 1.5 * H100_2 * gm * wnu0 * inv_a2
@@ -929,7 +958,7 @@ def integrate_boltzmann_los(k_arr, bg, pol_closure="none", cs2_base=1.0, lmax=10
         mom = rc * Y_state[2] + rb * Y_state[4] + (4.0 / 3.0) * (rg * Y_state[idx_Fg + 1] + rnu * Y_state[idx_Nu + 1]) + Qhat
         phi_p = mom / k2[0] - calH * psi
 
-        if pol_closure == "dielectric_eq122":
+        if is_diel:
             pond_damp = calH * dln1pcd_arr[i_step]
             drho_phys_a2 = (rc * Y_state[1] + rb * Y_state[3] + rg * Y_state[idx_Fg] + rnu * Y_state[idx_Nu]) / gm
             pond_force = k2[0] * pgrad_arr[i_step] * drho_phys_a2
@@ -1030,7 +1059,7 @@ def integrate_boltzmann_los(k_arr, bg, pol_closure="none", cs2_base=1.0, lmax=10
 
     i = N_s - 1
     a, calH = a_arr[i], calH_arr[i]
-    gm = (1.0 + cdiff_arr[i]) if pol_closure == "dielectric_eq122" else 1.0
+    gm = (1.0 + cdiff_arr[i]) if is_diel else 1.0
     rc, rb = 1.5 * H100_2 * gm * (wc0 / a), 1.5 * H100_2 * gm * (wb0 / a)
     rg, rnu = 1.5 * H100_2 * gm * (wg0 / (a ** 2)), 1.5 * H100_2 * gm * (wnu0 / (a ** 2))
     Qhat_e = Y[idx_pol + 1] if pol_closure == "fluid" else 0.0
@@ -1147,14 +1176,14 @@ def run_stage_cmb(suite):
 
     k_coarse = np.linspace(0.0035, 0.185, 85)
     runs = [
-        ("Planck18_LCDM",            bg_pl,  "none",             1.0,       0.9649),
-        ("ThickSeam_Eq122_ns0.989",  bg_ts,  "dielectric_eq122", 1.0 / 3.0, 0.9890),
-        ("Thin_2BZener_r0_k0",       bg_tr0, "none",             1.0 / 3.0, 0.9649),
-        ("Thin_PureElastic_wm1",     bg_tw1, "none",             1.0 / 3.0, 0.9649),
-        ("RadDip_PinEq_p2.38_cs2=1", bg_rp,  "fluid",            1.0,       0.9649),
-        ("RadDip_PinEq_p2.38_cs1/3", bg_rp,  "fluid",            1.0 / 3.0, 0.9649),
-        ("RadDip_Pure_p2.61_cs1/3",  bg_ru,  "fluid",            1.0 / 3.0, 0.9649),
-        ("RadDip_n2_cs2=1",          bg_rn,  "fluid",            1.0,       0.9649),
+        ("Planck18_LCDM",            bg_pl,  "none",            1.0,       0.9649),
+        ("ThickSeam_Eq99_ns0.989",   bg_ts,  "dielectric_eq99", 1.0 / 3.0, 0.9890),
+        ("Thin_2BZener_r0_k0",       bg_tr0, "none",            1.0 / 3.0, 0.9649),
+        ("Thin_PureElastic_wm1",     bg_tw1, "none",            1.0 / 3.0, 0.9649),
+        ("RadDip_PinEq_p2.38_cs2=1", bg_rp,  "fluid",           1.0,       0.9649),
+        ("RadDip_PinEq_p2.38_cs1/3", bg_rp,  "fluid",           1.0 / 3.0, 0.9649),
+        ("RadDip_Pure_p2.61_cs1/3",  bg_ru,  "fluid",           1.0 / 3.0, 0.9649),
+        ("RadDip_n2_cs2=1",          bg_rn,  "fluid",           1.0,       0.9649),
     ]
 
     print("=" * 120)
@@ -1204,7 +1233,7 @@ def solve_full_lss_isw(
     """
     Evolves Nk k-modes from z = 2.5e7 to z = 0 with:
       1) Stage A (z = 2.5e7 -> 220): Strang-split analytical Thomson + RK4 early Boltzmann
-         using Eq. (122) differential susceptibility chi_diff(z) (`dielectric_eq122`) or
+         using Eq. (99) differential susceptibility chi_diff(z) (`dielectric_eq99`) or
          non-singular (Dhat_pol, Qhat_pol) fluid variables (`fluid`) across post-BBN z_c = 1.5e6;
       2) Gauge-consistent comoving density hand-off Delta_cb(220) = delta_cb^(CN) + 3*calH*theta_cb/k^2;
       3) Stage B (z = 220 -> 0): RK4 growth with Section 7.7's zero-enthalpy drag guard
@@ -1262,9 +1291,11 @@ def solve_full_lss_isw(
     n_tot = idx_pol + 2
     ell_col = np.arange(3, lmax, dtype=float)[:, None]
 
+    is_diel = pol_closure in ("dielectric_eq99", "dielectric_eq122")
+
     # Exact Ma-Bertschinger super-horizon ICs at z = 2.5e7 (R_prim == 1)
     a0, calH0, eta0 = a_e[0], calH_e[0], eta_e[0]
-    gm0 = (1.0 + cdiff_e[0]) if pol_closure == "dielectric_eq122" else 1.0
+    gm0 = (1.0 + cdiff_e[0]) if is_diel else 1.0
     rc0, rb0 = 1.5 * H100_2 * gm0 * (wc0 / a0), 1.5 * H100_2 * gm0 * (wb0 / a0)
     rg0, rnu0 = 1.5 * H100_2 * gm0 * (wg0 / (a0 ** 2)), 1.5 * H100_2 * gm0 * (wnu0 / (a0 ** 2))
     What0 = What_e[0] if pol_closure == "fluid" else 0.0
@@ -1306,7 +1337,7 @@ def solve_full_lss_isw(
         Ys[idx_Gg + 3 : idx_Gg + lmax + 1] *= e1
 
     def adv_e(Ys, av, chv, etv, cdiff, dln1pcd, pgrad, What, tp3ca2, fact):
-        gm = (1.0 + cdiff) if pol_closure == "dielectric_eq122" else 1.0
+        gm = (1.0 + cdiff) if is_diel else 1.0
         rc, rb = 1.5 * H100_2 * gm * (wc0 / av), 1.5 * H100_2 * gm * (wb0 / av)
         inv_a2 = 1.0 / (av * av)
         rg, rnu = 1.5 * H100_2 * gm * wg0 * inv_a2, 1.5 * H100_2 * gm * wnu0 * inv_a2
@@ -1318,7 +1349,7 @@ def solve_full_lss_isw(
         mom = rc * Ys[2] + rb * Ys[4] + (4.0 / 3.0) * (rg * Ys[idx_Fg + 1] + rnu * Ys[idx_Nu + 1]) + Qhat
         phip = mom / k2[0] - chv * psi
 
-        if pol_closure == "dielectric_eq122":
+        if is_diel:
             pond_damp = chv * dln1pcd
             drho_phys_a2 = (rc * Ys[1] + rb * Ys[3] + rg * Ys[idx_Fg] + rnu * Ys[idx_Nu]) / gm
             pond_force = k2[0] * pgrad * drho_phys_a2
@@ -1428,7 +1459,7 @@ def solve_full_lss_isw(
     V_hist[:, 0] = dDelta_dx_220
 
     def late_rhs(av, Ev, dlnEv, cgv, Zeffv, Dv, Vv):
-        k_fs = 0.018 * model.h * math.sqrt(model.omega_m) * math.sqrt(av)
+        k_fs = 0.0464 * math.sqrt(model.omega_m) * math.sqrt(av)  # Mpc^-1 for 1 massive state (m_nu = 0.06 eV)
         F_nu_cl = 1.0 / (1.0 + (k_arr / k_fs) ** 2)
         y_nu = Y_NU0 * av
         f_nr = y_nu / math.sqrt(9.9 + y_nu ** 2)
@@ -1456,9 +1487,11 @@ def solve_full_lss_isw(
 
     def sigma8_at_idx(idx_z):
         av = a_l[idx_z]
-        k_fs = 0.018 * model.h * math.sqrt(model.omega_m) * math.sqrt(av)
+        k_fs = 0.0464 * math.sqrt(model.omega_m) * math.sqrt(av)
         F_nu = 1.0 / (1.0 + (k_arr / k_fs) ** 2)
-        dm = D_hist[:, idx_z] * (model.omega_cb + OMEGA_NU_0 * F_nu) / model.omega_m
+        y_nu = Y_NU0 * av
+        f_nr = y_nu / math.sqrt(9.9 + y_nu ** 2)
+        dm = D_hist[:, idx_z] * (model.omega_cb + OMEGA_NU_0 * f_nr * F_nu) / model.omega_m
         return math.sqrt(float(_trapz(P_R * (dm ** 2) * (W_TH ** 2) / k_arr, k_arr)))
 
     sigma8_0 = sigma8_at_idx(n_late - 1)
@@ -1592,16 +1625,17 @@ def run_stage_lss(suite):
     k_grid = np.geomspace(1.5e-4, 1.5, 110)
 
     runs = [
-        ("Planck18_LCDM",             suite["planck"],     "none",             1.0 / 3.0, 0.9649),
-        ("ThickSeam_Bingham_ns989",   suite["bingham"],    "dielectric_eq122", 1.0 / 3.0, 0.9890),
-        ("ThickSeam_ZenerConv_ns989", suite["zener_conv"], "dielectric_eq122", 1.0 / 3.0, 0.9890),
-        ("Thin_2BZener_r0_k0",        suite["thin_r0"],    "none",             1.0 / 3.0, 0.9649),
-        ("Thin_2BZener_rI_k0",        suite["thin_rI"],    "none",             1.0 / 3.0, 0.9649),
-        ("Thin_2BZener_r0_BBN",       suite["thin_bbn"],   "none",             1.0 / 3.0, 0.9649),
-        ("Thin_PureElastic_wm1",      suite["thin_w1"],    "none",             1.0 / 3.0, 0.9649),
-        ("RadDip_PinEq_p2.38_cs2=1",  suite["rad_pin"],    "fluid",            1.0,       0.9649),
-        ("RadDip_PinEq_p2.38_cs1/3",  suite["rad_pin"],    "fluid",            1.0 / 3.0, 0.9649),
-        ("RadDip_Pure_p2.61_cs1/3",   suite["rad_pure"],   "fluid",            1.0 / 3.0, 0.9649),
+        ("Planck18_LCDM",             suite["planck"],     "none",            1.0 / 3.0, 0.9649),
+        ("ThickSeam_Bingham_ns989",   suite["bingham"],    "dielectric_eq99", 1.0 / 3.0, 0.9890),
+        ("ThickSeam_ZenerHalf_ns989", suite["zener_half"], "dielectric_eq99", 1.0 / 3.0, 0.9890),
+        ("ThickSeam_ZenerConv_ns989", suite["zener_conv"], "dielectric_eq99", 1.0 / 3.0, 0.9890),
+        ("Thin_2BZener_r0_k0",        suite["thin_r0"],    "none",            1.0 / 3.0, 0.9649),
+        ("Thin_2BZener_rI_k0",        suite["thin_rI"],    "none",            1.0 / 3.0, 0.9649),
+        ("Thin_2BZener_r0_BBN",       suite["thin_bbn"],   "none",            1.0 / 3.0, 0.9649),
+        ("Thin_PureElastic_wm1",      suite["thin_w1"],    "none",            1.0 / 3.0, 0.9649),
+        ("RadDip_PinEq_p2.38_cs2=1",  suite["rad_pin"],    "fluid",           1.0,       0.9649),
+        ("RadDip_PinEq_p2.38_cs1/3",  suite["rad_pin"],    "fluid",           1.0 / 3.0, 0.9649),
+        ("RadDip_Pure_p2.61_cs1/3",   suite["rad_pure"],   "fluid",           1.0 / 3.0, 0.9649),
     ]
 
     print("=" * 126)
@@ -1649,7 +1683,7 @@ def run_stage_lss(suite):
 # =============================================================================
 def run_stage_vac(suite):
     """
-    Direct conformal-Newtonian (B = 0) verification of Manuscript v6.3 / v6.4 Section 7.7's S-rescaled
+    Direct conformal-Newtonian (B = 0) verification of Manuscript v6.6 Section 7.7's S-rescaled
     luminal-backbone perturbation ODEs (tilde_Delta = Delta_rho_bg^(vac)/S, tilde_q = q_bg/S)
     on Thin_2B_Zener_r0_k0 (Delta_Omega_pin = 0, rho_rel > 0) from z = 99 -> 0 across the
     z ~ 58.84 IEEE-754 float64 underflow boundary of S(z) without 1/S division.
@@ -1657,8 +1691,7 @@ def run_stage_vac(suite):
     mod = suite["thin_r0"]
     H0_Mpc = mod.H0 / C_KMS
     Om_m0 = mod.omega_m / (mod.h ** 2)
-    Om_r0 = OMEGA_R_REL / (mod.h ** 2)
-    Om_DE0 = 1.0 - Om_m0 - Om_r0
+    Om_DE0 = 1.0 - Om_m0  # Exact E^2(0) = 1 closure for 2-component {matter + 2B-Zener DE} ODE test
     r0_2b = mod.r0_2b
 
     c1_eta = 2.0 * math.sqrt(P_C) * (math.sqrt(P_C) + math.sqrt(P_C - ZETA_SAT))
@@ -1766,7 +1799,7 @@ def run_stage_vac(suite):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="VED Consolidated 4-Stage Linear Boltzmann, CMB, LSS, ISW & Vacuum Perturbation Audit (v6.3/v6.4)"
+        description="VED Consolidated 4-Stage Linear Boltzmann, CMB, LSS, ISW & Vacuum Perturbation Audit (v6.6)"
     )
     parser.add_argument(
         "--stage",
