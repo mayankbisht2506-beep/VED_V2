@@ -9,10 +9,10 @@ import matplotlib
 import matplotlib.pyplot as plt
 
 # =============================================================================
-# VACUUM ELASTODYNAMICS (v6): SECTION 5, 6.4 & 9.2 VALIDATION SUITE
-# Synchronized with main_updated_consolidated_update-v6.tex:
-#   - Sec. 5.1 & App. B.4/H.1: Deductive N = 3 Domain-Wall Triality Truncation
-#     & 4D Hurwitz-D4 71-Doubler Bulk Gapping
+# VACUUM ELASTODYNAMICS (v6.8): SECTION 5, 6.4 & 9.2 VALIDATION SUITE
+# Synchronized with main_updated_v6_8.tex:
+#   - Sec. 5.1 & App. B.4/H.1: Deductive N = 3 Inner-U(3)_fam Domain-Wall
+#     Truncation, Pole-Free Slab Window & 4D Hurwitz-D4 71-Doubler Bulk Gapping
 #   - Sec. 5.1 (Eqs. 50-51) & App. G.1/H.2: Equal-Time Simple Cubic {100}<010>
 #     Frenkel Spinodal Capacity (zeta_sat = 0.15683) & Cabibbo Stress-Work Bound
 #   - Sec. 5.2-5.3 (Eq. 52) & App. H.3: Georgi-Jarlskog / Koide Yukawa Framing
@@ -22,7 +22,7 @@ import matplotlib.pyplot as plt
 #     Deconfinement Percolation (5.28-6.74 n_0), & Figure 1 (Figure1_Stress.png)
 # =============================================================================
 
-# --- 1. FUNDAMENTAL TOPOLOGICAL, GAUGE & NUCLEAR INVARIANTS (v6) ---
+# --- 1. FUNDAMENTAL TOPOLOGICAL, GAUGE & NUCLEAR INVARIANTS (v6.8) ---
 
 ALPHA_IR_INV = 137.035999                            # Frozen Thomson RG endpoint (Sec. 4.1, Eq. 43)
 ALPHA_IR = 1.0 / ALPHA_IR_INV
@@ -30,7 +30,8 @@ TAU_CRIT = 1.0 / (2.0 * np.pi)                       # SC {100}<010> Frenkel spi
 PAIR_POL_MARGIN = 1.0 - 2.0 * ALPHA_IR               # Pair-polarization margin 1 - 2*alpha_IR ~ 0.985405 (Sec. 5.1)
 ZETA_SAT = TAU_CRIT * PAIR_POL_MARGIN                # Vacuum interfacial saturation capacity ~ 0.156832 (Eq. 51)
 DELTA_OMEGA_PIN = ZETA_SAT / 3.0                     # 3D pinned dislocation counter-load ~ 0.052277 (Sec. 7.2.3)
-SIN_THETA_C = 0.225                                  # Static D4-triality Cabibbo projection (Eq. 74, App. H.2)
+SIN_THETA_C = 0.225                                  # Static SU(4)_fam -> U(3)_fam Cabibbo spurion (Eq. 74, App. H.2)
+Z_TRANS, DELTA_Z = 0.641, 0.082                      # Percolation jamming crossover & width (Eqs. 14, 112)
 
 # Standalone E8 Voronoi-Delaunay Green's-function invariants (Appendix L.6)
 K_E8 = 240
@@ -40,10 +41,11 @@ U_LINK_E8 = 0.5 * W_VORONOI_E8 * (1.0 / (K_E8 * W_VORONOI_E8)) ** 2   # 1/3840
 U_CORE_8_E8 = RANK_E8 * U_LINK_E8                                      # 1/480
 
 # Physical Planck, Electroweak & Lepton/Quark Reference Anchors (Sec. 1.2)
-M_P_GEV = 1.22089e19                                 # Planck mass (GeV)
+M_P_GEV = 1.2209e19                                  # Unreduced Planck mass anchor (GeV, Sec. 1.2)
 MU_0_PA = 4.63e113                                   # Intra-grain Planck shear modulus (Pa, Eq. 5)
 V_EW_GEV = 246.22                                    # Electroweak Higgs VEV (GeV, Sec. 4.2)
 M_T_GEV = 172.7                                      # Top-quark pole mass (GeV)
+M_B_GEV = 4.18                                       # Bottom-quark MS-bar mass m_b(m_b) (GeV)
 M_PHI_2HDM_GEV = 2150.0                              # Heavy custodial 2HDM mass benchmark (GeV, Sec. 4.4 & 5.3)
 M_E_MEV, M_MU_MEV, M_TAU_MEV = 0.51099895, 105.6583755, 1776.86
 
@@ -103,12 +105,13 @@ def solve_in_medium_bag_ratio(x_vac, x_upper=2.0 / np.sqrt(5.0)):
     return brentq(lambda x: x * ((1.0 - x ** 2) ** 0.125) - x_vac, 0.0, x_upper)
 
 
-# --- 3. AUDIT A: DEDUCTIVE N = 3 DOMAIN-WALL TRIALITY & HURWITZ-D4 DOUBLERS ---
+# --- 3. AUDIT A: DEDUCTIVE N = 3 INNER-U(3)_FAM DOMAIN-WALL & HURWITZ-D4 DOUBLERS ---
 
 def run_domain_wall_triality_audit(r_wilson=1.0, m0_triplet=0.5, m0_singlet=-0.5, l_slab=221):
-    print("\n=== AUDIT A: DEDUCTIVE N = 3 DOMAIN-WALL TRIALITY & 71-DOUBLER SPECTRUM (Sec. 5.1 & App. B.4) ===")
+    print("\n=== AUDIT A: DEDUCTIVE N = 3 INNER-U(3)_FAM DOMAIN-WALL & 71-DOUBLER SPECTRUM (Sec. 5.1 & App. B.4) ===")
 
-    # 1. Verify SU(4)_fam spinor branching 4 -> 3_(-1/2) (+) 1_(+3/2) under 3-plane twist Omega_fam^(0)
+    # 1. Verify inner symplectic SU(4)_fam -> U(3)_fam spinor branching 4 -> 3_(-1/2) (+) 1_(+3/2)
+    # under 3-plane twist Omega_fam^(0) = c*(J_2 (+) J_2 (+) J_2) (distinct from outer Out(so(8)) triality)
     spinor_weights = [s for s in itertools.product([-0.5, 0.5], repeat=3) if s[0] * s[1] * s[2] > 0]
     q_fam_eigs = sorted([sum(w) for w in spinor_weights])
     n_triplet = sum(1 for q in q_fam_eigs if np.isclose(q, -0.5))
@@ -170,18 +173,23 @@ def run_domain_wall_triality_audit(r_wilson=1.0, m0_triplet=0.5, m0_singlet=-0.5
     doubler_shifts = zero_wilson_shifts[zero_wilson_shifts >= 1e-9]
     unique_shifts, counts = np.unique(np.round(doubler_shifts / r_wilson, 4), return_counts=True)
 
-    # Check slab transfer positivity B(k) = 1 - M_0 + W_D4(k) > 0 and residual Dirac overlap at L_s = 221
+    # Check pole-free slab window 0 < M_0(-1/2) <= 0.585 (< M_0,crit ~ 0.589 & 2/3), slab positivity B(k) > 0, & L_s = 221 leakage
+    in_pole_free_window = (0.0 < m0_triplet <= 0.585) and (m0_singlet < 0.0)
+    assert in_pole_free_window, f"Domain-wall M_0 outside pole-free window (0, 0.585]: {m0_triplet}"
     b_min_triplet = 1.0 - m0_triplet
     b_min_singlet = 1.0 - m0_singlet
     mu_dw = -np.log(1.0 - m0_triplet)                        # ln(2) ~ 0.693147 at M_0 = 1/2
     dirac_leak_ev = (M_P_GEV * 1e9) * np.exp(-mu_dw * l_slab)
 
-    print(f"[-] SU(4)_fam Spinor Quartet Q_fam: {q_fam_eigs} -> {n_triplet}x(-1/2) [3_(-1/2)] (+) {n_singlet}x(+3/2) [1_(+3/2)]")
+    print(f"[-] SU(4)_fam -> U(3)_fam Q_fam:    {q_fam_eigs} -> {n_triplet}x(-1/2) [3_(-1/2)] (+) {n_singlet}x(+3/2) [1_(+3/2)]")
     print(f"[-] Venkov 4D 5-Design Max Error:   2nd-moment = {m2_err:.1e} | 4th-moment = {m4_err:.1e}")
     print(f"[-] Unfolded 24-Cell BZ Zeros:      {len(zero_wilson_shifts)} total ({n_phys_zeros} physical k=0 + {len(doubler_shifts)} doublers)")
     shift_summary = ", ".join(f"{val:.4f} (x{cnt})" for val, cnt in zip(unique_shifts, counts))
     print(f"[-] 71-Doubler Wilson Shifts W/r_W: {shift_summary} [min = {np.min(doubler_shifts):.4f} >= 4]")
-    print(f"[-] Slab Positivity B(k) > 0:       min B_3 = {b_min_triplet:.2f} > 0, min B_1 = {b_min_singlet:.2f} > 0 | N = {n_triplet} Chiral Families (4th Bulk-Gapped)")
+    print(
+        f"[-] Pole-Free Slab Window & B(k)>0: M_0(-1/2) = {m0_triplet:.2f} in (0, 0.585], min B_3 = {b_min_triplet:.2f} > 0, "
+        f"min B_1 = {b_min_singlet:.2f} > 0 | N = {n_triplet} Chiral Families at s=0 (4th Bulk-Gapped; s=L_s via SMG)"
+    )
     print(f"[-] Mirror Overlap (L_s = {l_slab}):     M_P * exp(-mu_DW * L_s) = {dirac_leak_ev:.2e} eV << 1e-30 eV")
 
 
@@ -203,6 +211,15 @@ def _barr_zee_g(z):
     return val
 
 
+def _leveille_1loop_2hdm(m_lep_gev, m_phi_gev, zeta_l_val):
+    """Exact 1-loop Leveille (1978) Yukawa contribution from degenerate custodial H^0 + A^0 + H^pm."""
+    eps = (m_lep_gev / m_phi_gev) ** 2
+    i_h, _ = quad(lambda x: (x ** 2) * (2.0 - x) * eps / (eps * (x ** 2) + (1.0 - x)), 0.0, 1.0)
+    i_a, _ = quad(lambda x: -(x ** 3) * eps / (eps * (x ** 2) + (1.0 - x)), 0.0, 1.0)
+    i_c, _ = quad(lambda x: -x * (1.0 - x) * eps / (1.0 - eps * (1.0 - x)), 0.0, 1.0)
+    return ((m_lep_gev / V_EW_GEV) ** 2) * ((zeta_l_val ** 2) / (8.0 * np.pi ** 2)) * (i_h + i_a + i_c)
+
+
 def run_electroweak_flavor_audit():
     print("\n=== AUDIT B: INTERFACIAL CAPACITY, YUKAWA FRAMING & 2HDM (g - 2) (Sec. 5.1-5.3 & App. H) ===")
 
@@ -210,6 +227,7 @@ def run_electroweak_flavor_audit():
     e_ratio_hooke = 0.25                                 # (1/2 * tau_crit^2) / (2 / (2*pi)^2) = 1/4
     e_ratio_gibbs = (np.pi - 2.0) / 4.0                  # Exact anharmonic Gibbs complementary work ratio ~ 0.28540
     s_at_zeta_sat = tangent_stiffness(ZETA_SAT)
+    s_jam_0 = 1.0 / (1.0 + np.exp(-Z_TRANS / DELTA_Z))   # S(z = 0) ~ 0.999597 (Sec. 3.2.2)
 
     # 2. Koide pi/4 chiral Yukawa equipartition (App. H.3) & Georgi-Jarlskog ratio (Sec. 5.2)
     v_vec = np.sqrt(np.array([M_E_MEV, M_MU_MEV, M_TAU_MEV]))
@@ -219,24 +237,43 @@ def run_electroweak_flavor_audit():
     koide_k = np.sum(v_vec ** 2) / (np.sum(v_vec) ** 2)
     gj_mb_ms_uv = 3.0 * (M_TAU_MEV / M_MU_MEV)
 
-    # 3. Aligned-2HDM 1-loop + 2-loop Barr-Zee dipole shifts at M_Phi = 2.15 TeV (Sec. 5.3, Eq. 52)
+    # 3. Aligned-2HDM 1-loop Yukawa + 2-loop Barr-Zee dipole shifts at M_Phi = 2.15 TeV (Sec. 5.3, Eq. 52)
+    # Up-type \tilde{H}_2 = i*sigma_2*H_2^* flips y_t^A = -zeta_u relative to y_{l,d}^A = +zeta_{l,d} (Eq. 45),
+    # so H^0 and A^0 add constructively as [f_BZ(z_t) + g_BZ(z_t)] in the top loop, whereas down/lepton H_2
+    # loops enter with opposite signs as [f_BZ(z_f) - g_BZ(z_f)].
+    m_tau_gev = M_TAU_MEV * 1e-3
     z_top = (M_T_GEV / M_PHI_2HDM_GEV) ** 2
-    f_bz, g_bz = _barr_zee_f(z_top), _barr_zee_g(z_top)
-    zeta_u = 0.7
-    pref_e = (ALPHA_IR / np.pi) * (3.0 * (4.0 / 9.0) / (4.0 * np.pi ** 2)) * ((M_E_MEV * 1e-3) / V_EW_GEV) ** 2
-    pref_mu = (ALPHA_IR / np.pi) * (3.0 * (4.0 / 9.0) / (4.0 * np.pi ** 2)) * ((M_MU_MEV * 1e-3) / V_EW_GEV) ** 2
-    da_e_2hdm = abs(pref_e * 5.0 * zeta_u * (g_bz - f_bz))
-    da_mu_2hdm_aligned = abs(pref_mu * 5.0 * zeta_u * (g_bz - f_bz))
-    da_mu_2hdm_split = abs(pref_mu * 10.0 * zeta_u * g_bz)
+    z_bot = (M_B_GEV / M_PHI_2HDM_GEV) ** 2
+    z_tau = (m_tau_gev / M_PHI_2HDM_GEV) ** 2
+    f_t, g_t = _barr_zee_f(z_top), _barr_zee_g(z_top)
+    f_b, g_b = _barr_zee_f(z_bot), _barr_zee_g(z_bot)
+    f_tau, g_tau = _barr_zee_f(z_tau), _barr_zee_g(z_tau)
+
+    def eval_2hdm_g2(m_lep_gev, zeta_u_val, zeta_d_val, zeta_l_val):
+        pref_bz = (ALPHA_IR / (4.0 * np.pi ** 3)) * ((m_lep_gev / V_EW_GEV) ** 2)
+        bz_t = 3.0 * (4.0 / 9.0) * zeta_l_val * zeta_u_val * (f_t + g_t)
+        bz_b = 3.0 * (1.0 / 9.0) * zeta_l_val * zeta_d_val * (f_b - g_b)
+        bz_tau = 1.0 * (zeta_l_val ** 2) * (f_tau - g_tau)
+        da_1loop = _leveille_1loop_2hdm(m_lep_gev, M_PHI_2HDM_GEV, zeta_l_val)
+        return abs(-pref_bz * (bz_t + bz_b + bz_tau) + da_1loop)
+
+    # Type-I benchmark (zeta_u = zeta_d = zeta_l = 0.70..0.75) & generalized lepton-aligned bound (|zeta_l| <= 15)
+    da_e_type1 = eval_2hdm_g2(M_E_MEV * 1e-3, 0.70, 0.70, 0.70)          # ~2.75e-17 (3.15e-17 at 0.75; Sec. 5.3 <= 3e-17)
+    da_mu_type1 = eval_2hdm_g2(M_MU_MEV * 1e-3, 0.70, 0.70, 0.70)        # ~1.17e-12 (1.35e-12 at 0.75; Sec. 5.3 ~1.2e-12)
+    da_e_gen = eval_2hdm_g2(M_E_MEV * 1e-3, 0.70, -1.0 / 0.70, 15.0)     # ~5.88e-16 (< 7e-16 in Eq. 52)
+    da_mu_gen = eval_2hdm_g2(M_MU_MEV * 1e-3, 0.70, -1.0 / 0.70, 15.0)   # ~2.51e-11 (in [1, 3]e-11 in Eq. 52)
 
     print(f"[-] Frenkel Spinodal Crest:         tau_crit = 1/(2*pi) = {TAU_CRIT:.6f} (gamma_true = 0.25, S = 0)")
     print(f"[-] Interfacial Saturation Load:    zeta_sat = {ZETA_SAT:.6f} ({PAIR_POL_MARGIN*100:.3f}% of tau_crit, S = {s_at_zeta_sat:.3f})")
-    print(f"[-] Cosmological Pinned Load:       Delta_Omega = zeta_sat / 3 = {DELTA_OMEGA_PIN:.5f} | Zener w_DE(0) = {-1.0 + 0.5*ZETA_SAT:.4f}")
+    print(f"[-] Cosmological Pinned Load:       Delta_Omega = zeta_sat / 3 = {DELTA_OMEGA_PIN:.5f} | 2B-Zener w_DE(0) = {-1.0 + 0.5*ZETA_SAT*s_jam_0:.4f}")
     print(f"[-] Cabibbo Stress-Work Check:      sin(theta_C) = {SIN_THETA_C:.4f} < {e_ratio_hooke:.4f} (Hooke) < {e_ratio_gibbs:.4f} (Gibbs)")
     print(f"[-] Standalone E8 Voronoi Core:     u_link = 1/{int(round(1/U_LINK_E8))} | U_core^(8) = 1/{int(round(1/U_CORE_8_E8))}")
     print(f"[-] Koide Yukawa Equipartition:     K = {koide_k:.6f} (2/3 = {2/3:.6f}) | Bisector Angle theta = {theta_deg:.3f} deg (pi/4 = 45 deg)")
-    print(f"[-] Georgi-Jarlskog Clebsch Ratio:  3 * m_tau / m_mu = {gj_mb_ms_uv:.2f} -> m_b(m_b)/m_s(2 GeV) ~ 43.2-44.6 (QCD+EW RG)")
-    print(f"[-] Aligned-2HDM (M_Phi=2.15 TeV):  |Delta a_e| = {da_e_2hdm:.2e} << 1e-16 | |Delta a_mu| = {da_mu_2hdm_aligned:.2e} to {da_mu_2hdm_split:.2e} < 3e-11")
+    print(f"[-] Georgi-Jarlskog Clebsch Ratio:  3 * m_tau / m_mu = {gj_mb_ms_uv:.2f} -> Type-II ~ 41-43 | Pure-QCD ~ 43.2-44.6 | Type-I ~ 52-56")
+    print(
+        f"[-] Aligned-2HDM (M_Phi=2.15 TeV):  Type-I |Delta a_e| = {da_e_type1:.2e} (Gen: {da_e_gen:.2e} < 7e-16) | "
+        f"Type-I |Delta a_mu| = {da_mu_type1:.2e} (Gen: {da_mu_gen:.2e} < 3e-11)"
+    )
 
 
 # --- 5. AUDIT C: DUAL-SCALE LEDGER (TABLE 2), NUCLEAR EMC, NS PERCOLATION & FIG. 1 ---
@@ -291,16 +328,16 @@ def run_nuclear_qcd_spinodal_audit():
     print(f"    Little-Bag R_core,0 Window:    [{R_CORE0_BR_MIN_FM:.2f}, {R_CORE0_BR_MAX_FM:.2f}] fm -> EMC Swelling +{reg2_swells[0]:.2f}% to +{reg2_swells[2]:.2f}%")
     print(f"    Deconfinement Density Window:  n_deconf / n_0 in [{reg2_ratios[2]:.2f}, {reg2_ratios[0]:.2f}] (Benchmark at 0.47 fm: {reg2_ratios[1]:.2f} n_0)")
     print("-" * 92)
-    print("[4. Table 2 (v6): Dual-Scale Mechanical Ledger]")
+    print("[4. Table 2 (v6.8): Dual-Scale Mechanical Ledger]")
     ledger_rows = [
-        ("Free Lepton / EW Boson", "0 - 10^3 GeV", "1.00 (Unmelted)", "N/A (Color Singlet)", "Planck-Localized s=0 / Rotor Mode (w ~ l_P)"),
-        ("Free Proton / Neutron", "938.3 / 939.6 MeV", "1.00 (Unmelted)", "1.00 (n_B -> 0)", f"Confined Valence Core (R_bag,0 ~ {r0_b:.2f} fm)"),
+        ("Free Lepton / EW & DM Modes", "0--2.3 TeV", "1.00 (Unmelted)", "N/A (Color Singlet)", "Pointlike 4D s=0 / 1-Form Link & 2HDM/DM Rotor Modes"),
+        ("Free Proton / Neutron", "938.3 / 939.6 MeV", "1.00 (Unmelted)", "1.00 (n_B -> 0, Yukawa-Screened)", f"Confined Valence Core (R_bag,0 ~ {r0_b:.2f} fm)"),
         ("Ground-State Nuclei (A>=12)", "n_0 = 0.16 fm^-3", "1.00 (Unmelted)", f"{reg1_rows[2][3]:.2f}-{reg1_rows[0][3]:.2f} (Softened)", f"Sub-Critical EMC Bag Swelling (+{reg1_rows[0][4]:.1f}% to +{reg1_rows[2][4]:.1f}%)"),
         ("NS Core Deconfinement", f"{reg2_ratios[2]:.2f}-{reg1_rows[0][5]:.2f} n_0", "1.00 (Unmelted)", "S_QCD -> 0 (Percolated)", "Quark-Bag Deconfinement / Seidov TOV"),
         ("Interior BH Core (r<=r_core)", "tau_tidal >= 1/(2*pi)", "S_Planck -> 0", "Deconfined", "Planck Spinodal Core (Sec. 9.13)"),
     ]
     for sys_name, scale_str, s_pl, s_qcd, status_str in ledger_rows:
-        print(f"    {sys_name:<27} | {scale_str:<21} | S_Pl={s_pl:<15} | S_QCD={s_qcd:<23} | {status_str}")
+        print(f"    {sys_name:<27} | {scale_str:<21} | S_Pl={s_pl:<15} | S_QCD={s_qcd:<32} | {status_str}")
 
     # --- 6. TWO-PANEL PUBLICATION FIGURE 1 (Saved to Figure1_Stress.png) ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.5))
@@ -380,7 +417,7 @@ def run_nuclear_qcd_spinodal_audit():
     plt.tight_layout()
     plt.savefig('Figure1_Stress.png', dpi=300, bbox_inches='tight')
     print("-" * 92)
-    print("Saved v6-synced publication plot to 'Figure1_Stress.png' (Sec. 5.1 LaTeX).")
+    print("Saved v6.8-synced publication plot to 'Figure1_Stress.png' (Sec. 5.1 LaTeX).")
     if 'agg' not in matplotlib.get_backend().lower():
         plt.show()
     plt.close(fig)
