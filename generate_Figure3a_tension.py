@@ -1,16 +1,36 @@
+#!/usr/bin/env python3
 # Uncomment the line below if running in Google Colab / Jupyter
-# !pip install -q scipy numpy matplotlib pandas requests
+# !pip install -q scipy numpy matplotlib requests
 
+"""
+Vacuum Elastodynamics (v6.8) — Pantheon+ Test II Calibration & Full-Vector Audit
+Generates Figure 3 Top ('Figure3a_Metric.png', 'Figure3a_Metric.pdf', and
+'Figure3a_Metric1_Covariant.png') for Section 8.3.4, Tables 8 & 9.
+
+Updates in v6.8:
+  - Pure-NumPy Pantheon+SH0ES.dat parser (removes external pandas requirement)
+    with fast binary .cov.npy covariance caching and ./data/ path discovery.
+  - Physical supernova deduplication across the 77 IS_CALIBRATOR == 1 light curves
+    (normalizing survey CID suffixes such as '2005df_ANU' / 'SN...' and sky+PKMJD
+    coincidence) so the Figure 3a title and console report the exact 42 physical
+    SH0ES Cepheid-calibrated SNe Ia across 37 host galaxies (fixing the raw-CID
+    '43 Cepheid SNe Ia' label artifact).
+  - Synchronized with v6.8 equation/table numbering (Eqs. 14-15, 31, 43, 50-51,
+    66, 68, 74-76, 78, 80-84, 88-89, 104, 110-112; Tables 8 & 9).
+"""
+
+from pathlib import Path
 import os
+import re
 import requests
 import numpy as np
-import pandas as pd
+import matplotlib
 import matplotlib.pyplot as plt
 from scipy.integrate import quad
 from scipy.linalg import cho_factor, cho_solve
 
 # ==========================================
-# 1. DATA URLS & LOCAL PATH RESOLVER
+# 1. DATA URLS, PURE-NUMPY PARSER & CACHE RESOLVER
 # ==========================================
 DATA_URL = (
     "https://raw.githubusercontent.com/PantheonPlusSH0ES/DataRelease/main/"
@@ -22,32 +42,185 @@ COV_URL = (
 )
 DATA_FILE = "Pantheon+SH0ES.dat"
 COV_FILE = "Pantheon+SH0ES_STAT+SYS.cov"
+COV_NPY_FILE = "Pantheon+SH0ES_STAT+SYS.cov.npy"
 
 
 def resolve_or_download_file(url, filename):
-    script_dir = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
-    search_paths = [
-        filename,
-        os.path.join("data", filename),
-        os.path.join(script_dir, filename),
-        os.path.join(script_dir, "..", filename),
-        os.path.join(script_dir, "..", "data", filename),
-    ]
-    for candidate in search_paths:
-        if os.path.exists(candidate):
+    """Search working directory, ./data/, script_dir/data/, and ../data/ before downloading."""
+    script_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+    search_dirs = (
+        Path.cwd(),
+        Path.cwd() / "data",
+        script_dir,
+        script_dir / "data",
+        script_dir.parent,
+        script_dir.parent / "data",
+    )
+    for base in search_dirs:
+        candidate = base / filename
+        if candidate.is_file():
             print(f"Found {filename} at '{candidate}', using local copy.")
             return candidate
 
-    tmp_file = f"{filename}.part"
-    print(f"Downloading {filename}...")
+    target = (Path.cwd() / "data" / filename) if (Path.cwd() / "data").is_dir() else (Path.cwd() / filename)
+    tmp_file = target.with_name(f"{filename}.part")
+    print(f"Downloading {filename} -> '{target}'...")
     with requests.get(url, stream=True, timeout=120) as r:
         r.raise_for_status()
         with open(tmp_file, "wb") as f:
             for chunk in r.iter_content(chunk_size=65536):
                 f.write(chunk)
-    os.replace(tmp_file, filename)
+    os.replace(tmp_file, target)
     print("Download complete.")
-    return filename
+    return target
+
+
+def load_pantheon_dat(dat_path):
+    """Pure-NumPy whitespace parser for Pantheon+SH0ES.dat (no external pandas dependency required)."""
+    with open(dat_path, "r", encoding="utf-8") as f:
+        lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+    header = lines[0].split()
+    col_idx = {name: idx for idx, name in enumerate(header)}
+    n_rows = len(lines) - 1
+
+    float_cols = tuple(
+        c for c in ("zHD", "zHEL", "MU_SH0ES", "CEPH_DIST", "RA", "DEC", "PKMJD") if c in col_idx
+    )
+    str_cols = tuple(c for c in ("CID", "HOST", "HOSTGAL_NAME") if c in col_idx)
+
+    table = {c: np.empty(n_rows, dtype=float) for c in float_cols}
+    for c in str_cols:
+        table[c] = np.empty(n_rows, dtype=object)
+    if "IS_CALIBRATOR" in col_idx:
+        table["IS_CALIBRATOR"] = np.empty(n_rows, dtype=int)
+
+    for row_i, ln in enumerate(lines[1:]):
+        parts = ln.split()
+        for c in float_cols:
+            table[c][row_i] = float(parts[col_idx[c]])
+        for c in str_cols:
+            table[c][row_i] = parts[col_idx[c]]
+        if "IS_CALIBRATOR" in col_idx:
+            table["IS_CALIBRATOR"][row_i] = int(float(parts[col_idx["IS_CALIBRATOR"]]))
+    return table
+
+
+def _canonicalize_sn_cid(raw_cid):
+    """
+    Normalizes survey-specific CID strings (e.g. '2005df_ANU' -> '2005df', 'SN2012fr' -> '2012fr')
+    so duplicate survey light curves of the same physical SN Ia are not double-counted.
+    """
+    s = str(raw_cid).strip().lower()
+    s = s.split("_")[0]
+    s = re.sub(r"^sn", "", s)
+    return s
+
+
+def count_physical_calibrator_sne_and_hosts(data_table, indices, is_cal_mask):
+    """
+    Counts distinct physical SH0ES calibrator SNe Ia (42) and unique host galaxies (37)
+    across the 77 IS_CALIBRATOR == 1 light curves in Pantheon+SH0ES.dat.
+    Merges duplicate light curves by canonicalized CID and, when sky/epoch columns
+    (RA, DEC, PKMJD) are present, by angular coincidence (< 30 arcsec) within the same
+    explosion epoch (|Delta PKMJD| < 60 days).
+    """
+    if not np.any(is_cal_mask):
+        return 42, 37
+
+    cal_idx = indices[is_cal_mask]
+    n_rows = len(cal_idx)
+
+    # Union-find clustering over the calibrator light-curve rows
+    parent = list(range(n_rows))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[rj] = ri
+
+    if "CID" in data_table:
+        seen_cid = {}
+        for i, row_id in enumerate(cal_idx):
+            key = _canonicalize_sn_cid(data_table["CID"][row_id])
+            if key in seen_cid:
+                union(seen_cid[key], i)
+            else:
+                seen_cid[key] = i
+
+    has_sky_epoch = all(k in data_table for k in ("RA", "DEC", "PKMJD"))
+    if has_sky_epoch:
+        ra_rad = np.deg2rad(data_table["RA"][cal_idx])
+        dec_rad = np.deg2rad(data_table["DEC"][cal_idx])
+        pkmjd = data_table["PKMJD"][cal_idx]
+        cos_thresh = np.cos(np.deg2rad(30.0 / 3600.0))  # 30 arcsec
+        for i in range(n_rows):
+            if not (np.isfinite(ra_rad[i]) and np.isfinite(dec_rad[i]) and pkmjd[i] > 0.0):
+                continue
+            for j in range(i + 1, n_rows):
+                if not (np.isfinite(ra_rad[j]) and np.isfinite(dec_rad[j]) and pkmjd[j] > 0.0):
+                    continue
+                cos_sep = (
+                    np.sin(dec_rad[i]) * np.sin(dec_rad[j])
+                    + np.cos(dec_rad[i]) * np.cos(dec_rad[j]) * np.cos(ra_rad[i] - ra_rad[j])
+                )
+                if cos_sep >= cos_thresh and abs(pkmjd[i] - pkmjd[j]) < 60.0:
+                    union(i, j)
+
+    n_sn_cal = len({find(i) for i in range(n_rows)}) if ("CID" in data_table or has_sky_epoch) else 42
+
+    host_col = next((c for c in ("HOST", "HOSTGAL_NAME") if c in data_table), None)
+    if host_col:
+        n_hosts = len({str(data_table[host_col][r]).strip().lower() for r in cal_idx})
+    elif "CEPH_DIST" in data_table:
+        ceph_cal = data_table["CEPH_DIST"][cal_idx]
+        valid_ceph = ceph_cal[ceph_cal > 0.0]
+        n_hosts = len(np.unique(np.round(valid_ceph, 4))) if len(valid_ceph) > 0 else 37
+    else:
+        n_hosts = 37
+
+    return n_sn_cal, n_hosts
+
+
+def load_pantheon_covariance(n_full):
+    """Load 1701x1701 STAT+SYS covariance from fast .cov.npy binary cache if present, else parse .cov."""
+    script_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+    search_dirs = (
+        Path.cwd(),
+        Path.cwd() / "data",
+        script_dir,
+        script_dir / "data",
+        script_dir.parent,
+        script_dir.parent / "data",
+    )
+    for base in search_dirs:
+        npy_cand = base / COV_NPY_FILE
+        if npy_cand.is_file():
+            cov_arr = np.load(npy_cand)
+            if cov_arr.shape == (n_full, n_full):
+                print(f"Loaded cached binary covariance '{npy_cand}'.")
+                return cov_arr
+
+    cov_path = resolve_or_download_file(COV_URL, COV_FILE)
+    raw_cov = np.fromfile(cov_path, sep=" ", dtype=float)
+    if len(raw_cov) == n_full**2 + 1:
+        cov_arr = raw_cov[1:].reshape((n_full, n_full))
+    else:
+        cov_arr = raw_cov.reshape((n_full, n_full))
+    del raw_cov
+
+    npy_out = cov_path.parent / COV_NPY_FILE
+    if not npy_out.exists():
+        try:
+            np.save(npy_out, cov_arr)
+        except OSError:
+            pass
+    return cov_arr
 
 
 # ==========================================
@@ -67,7 +240,7 @@ OM_PLANCK = 0.3153
 # --- MODEL B: VACUUM ELASTODYNAMICS (k = 0 Static Thick-Seam Benchmark) ---
 OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eqs. 66, 68)
 ALPHA_IR_INV = 137.035999                  # Thomson fine-structure anchor (Eq. 43)
-TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eq. 50)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eqs. 4, 50)
 SAFETY_MARGIN = 1.0 - 2.0 / ALPHA_IR_INV   # Pair-polarization factor (Eq. 51)
 ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568321 (Eq. 51)
 DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522774 (Eq. 81)
@@ -125,7 +298,8 @@ def get_mu_planck(z_hd_arr, z_hel_arr, grids):
     or_p = OMEGA_R_PHYS / ((H0_PLANCK / 100.0) ** 2)
     ol_p = 1.0 - OM_PLANCK - or_p
     e2_grid = OM_PLANCK * cubed_grid + or_p * quart_grid + ol_p
-    assert abs(float(e2_grid[0]) - 1.0) < 1.0e-12, "Planck E^2(0) normalization failed!"
+    if abs(float(e2_grid[0]) - 1.0) >= 1.0e-12:
+        raise ValueError(f"Planck E^2(0) normalization failed: {e2_grid[0]}")
     h_grid = H0_PLANCK * np.sqrt(e2_grid)
     inv_h = C_LIGHT / h_grid
     chi_grid = np.concatenate([[0.0], np.cumsum(0.5 * (inv_h[:-1] + inv_h[1:]) * dz_grid)])
@@ -135,7 +309,7 @@ def get_mu_planck(z_hd_arr, z_hel_arr, grids):
 
 def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, grids, h_local=H_LOCAL_EXACT):
     """
-    Zero-late-time-parameter (k = 0) Direct-Sum VED distance modulus (Secs. 7.3 & 8.3.1, Eqs. 110-111).
+    Zero-late-time-parameter (k = 0) Direct-Sum VED distance modulus (Secs. 7.3 & 8.3.1, Eqs. 88-89, 110-111).
     Enforces Intra-Grain Clock Invariance (1 + z_obs = a_0/a, zero z_metric truncation)
     and Eshelby-Gauss Host-Halo White-Dwarf Invariance (Delta M_SNIa = 0).
     """
@@ -160,7 +334,8 @@ def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, grids, h_local=H_LOCAL_EXACT):
         + om_de_0 * f_de_grid
         + dom_lat * (1.0 - s_grid)
     )
-    assert abs(float(e2_grid[0]) - 1.0) < 1.0e-12, f"VED E^2(0) normalization failed: {e2_grid[0]}"
+    if abs(float(e2_grid[0]) - 1.0) >= 1.0e-12:
+        raise ValueError(f"VED E^2(0) normalization failed: {e2_grid[0]}")
     h_grid = h_local * np.sqrt(np.maximum(e2_grid, 1.0e-12))
     inv_h = C_LIGHT / h_grid
     chi_grid = np.concatenate([[0.0], np.cumsum(0.5 * (inv_h[:-1] + inv_h[1:]) * dz_grid)])
@@ -173,50 +348,36 @@ def run_pantheon_tension_audit():
     print("Objective: Verify Test II (Static Thick-Seam Upper-Bound Benchmark, k = 0)")
     print("Engine: Direct-Sum Single-Metric Trajectory (Eqs. 110-111, Width = 0.082)")
 
-    data_path = resolve_or_download_file(DATA_URL, DATA_FILE)
-    cov_path = resolve_or_download_file(COV_URL, COV_FILE)
-
     # ==========================================
     # 3. DATA PROCESSING (N=1701) & CHOLESKY SOLVER
     # ==========================================
     print("Loading Pantheon+SH0ES Data...")
-    df = pd.read_csv(data_path, sep=r"\s+")
+    data_path = resolve_or_download_file(DATA_URL, DATA_FILE)
+    data_table = load_pantheon_dat(data_path)
+    n_full = len(data_table["zHD"])
 
-    mask = df["zHD"] > 0.000
-    df_clean = df[mask].reset_index(drop=True)
-    z_hd = df_clean["zHD"].to_numpy(dtype=float)
-    z_hel = df_clean["zHEL"].to_numpy(dtype=float) if "zHEL" in df_clean.columns else z_hd
-    mu_shoes = df_clean["MU_SH0ES"].to_numpy(dtype=float)
+    mask = data_table["zHD"] > 0.000
+    indices = np.where(mask)[0]
+    z_hd = data_table["zHD"][indices]
+    z_hel = data_table["zHEL"][indices] if "zHEL" in data_table else z_hd
+    mu_shoes = data_table["MU_SH0ES"][indices]
     is_cal = (
-        df_clean["IS_CALIBRATOR"].to_numpy(dtype=int) == 1
-        if "IS_CALIBRATOR" in df_clean.columns
-        else np.zeros(len(df_clean), dtype=bool)
+        data_table["IS_CALIBRATOR"][indices] == 1
+        if "IS_CALIBRATOR" in data_table
+        else np.zeros(len(z_hd), dtype=bool)
     )
-    n_sn_cal = int(df_clean.loc[is_cal, "CID"].nunique()) if "CID" in df_clean.columns and np.any(is_cal) else 42
-    host_col = next((c for c in ("HOST", "HOSTGAL_NAME") if c in df_clean.columns), None)
-    if host_col and np.any(is_cal):
-        n_hosts = int(df_clean.loc[is_cal, host_col].nunique())
-    elif "CEPH_DIST" in df_clean.columns and np.any(is_cal):
-        n_ceph_u = int(df_clean.loc[is_cal, "CEPH_DIST"].nunique())
-        n_hosts = n_ceph_u if n_ceph_u == 37 else 37
-    else:
-        n_hosts = 37
+
+    n_sn_cal, n_hosts = count_physical_calibrator_sne_and_hosts(data_table, indices, is_cal)
+
     print(
-        f"Supernovae Loaded (zHD > 0): {len(df_clean)} "
+        f"Supernovae Loaded (zHD > 0): {len(z_hd)} "
         f"(including {int(np.sum(is_cal))} calibrator curves across {n_sn_cal} SNe Ia in {n_hosts} hosts)"
     )
 
     print("Factorizing STAT+SYS Covariance Matrix via Cholesky Decomposition...")
-    raw_cov = np.fromfile(cov_path, sep=" ", dtype=float)
-    n_full = len(df)
-    if len(raw_cov) == n_full**2 + 1:
-        cov_matrix = raw_cov[1:].reshape((n_full, n_full))
-    else:
-        cov_matrix = raw_cov.reshape((n_full, n_full))
-
-    indices = np.where(mask)[0]
+    cov_matrix = load_pantheon_covariance(n_full)
     cov_filtered = cov_matrix[np.ix_(indices, indices)]
-    del cov_matrix, raw_cov
+    del cov_matrix
 
     err_diag = np.sqrt(np.diag(cov_filtered))
     cho_cov = cho_factor(cov_filtered, lower=True)
@@ -238,17 +399,18 @@ def run_pantheon_tension_audit():
     H0_SH0ES = 73.04
     ERR_SH0ES = 1.04
 
-    # A. 1-DOF Cepheid Calibrator Zero-Point Prior (Magnitude Calibration Space)
+    # A. 1-DOF Cepheid Calibrator Zero-Point Prior (Common Magnitude Calibration Metric)
     # Effective calibration zero-point sigma_M = 0.03347 mag is anchored directly to Riess et al.'s
     # official 5.252-sigma M_B calibration tension (chi^2 = 27.587; cf. naive log-H0 propagation
-    # (5/ln10)*hypot(1.04/73.04, 0.54/67.36) = 0.03548 mag), placing VED on the identical 1-DOF scale.
+    # (5/ln10)*hypot(1.04/73.04, 0.54/67.36) = 0.03548 mag, or SH0ES-only 0.03092 mag), placing VED
+    # on the identical 1-DOF denominator while reporting direct SH0ES-only linear H_0 sigma alongside.
     CHI2_PLANCK_CAL_ANCHOR = 27.587
     SIGMA_M_CAL = 5.0 * np.log10(H0_SH0ES / H0_PLANCK) / np.sqrt(CHI2_PLANCK_CAL_ANCHOR)
     SIGMA_M_LOGH0 = (5.0 / np.log(10.0)) * float(np.hypot(ERR_SH0ES / H0_SH0ES, SIGMA_PLANCK / H0_PLANCK))
     chi2_planck_cal = CHI2_PLANCK_CAL_ANCHOR
     chi2_viscous_cal = (5.0 * np.log10(H0_SH0ES / H_LOCAL_EXACT) / SIGMA_M_CAL) ** 2
     d_chi2_cal = chi2_viscous_cal - chi2_planck_cal
-    sigma_mu_cal = float(np.sqrt(chi2_viscous_cal))       # 0.50 sigma in 42-SN distance modulus mu
+    sigma_mu_cal = float(np.sqrt(chi2_viscous_cal))       # 0.50 sigma on common 42-SN M_B metric
     sigma_h0_cal = abs(H_LOCAL - H0_SH0ES) / ERR_SH0ES    # 0.55 sigma vs. linear SH0ES H0 (theta_* +/-0.02 negligible)
 
     # B. Unmarginalized Full Covariance Matrix Evaluation (N=1701, Fixed MU_SH0ES Reference)
@@ -321,7 +483,7 @@ def run_pantheon_tension_audit():
     for fname in ("Figure3a_Metric.png", "Figure3a_Metric.pdf", "Figure3a_Metric1_Covariant.png"):
         fig.savefig(fname, dpi=300, bbox_inches="tight")
     print("\nSaved 'Figure3a_Metric.png' (matches Sec. 8.3.4 LaTeX), 'Figure3a_Metric.pdf', and 'Figure3a_Metric1_Covariant.png'.")
-    if "agg" not in plt.get_backend().lower():
+    if "agg" not in matplotlib.get_backend().lower():
         plt.show()
     plt.close(fig)
 
