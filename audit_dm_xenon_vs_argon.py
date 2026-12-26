@@ -4,24 +4,27 @@
 import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
-from scipy.integrate import quad, trapezoid
-from scipy.special import erf
+from scipy.integrate import quad, solve_ivp, trapezoid
+from scipy.special import erf, kve
 from scipy.ndimage import gaussian_filter1d
 
 # =============================================================================
-# VACUUM ELASTODYNAMICS (v6.2): SECTION 6.6-6.7.4 & PREDICTION #1 SUITE
-# Asymmetric Dirac Bi-Sublattice Vacancy Recoil, Sideband, 2HDM+a Depletion & Argon Null
-# Synchronized with main_updated_consolidated_update-v6_2.tex:
+# VACUUM ELASTODYNAMICS (v6.8): SECTION 6.6-6.7.4 & PREDICTION #1 SUITE
+# Asymmetric Dirac Bi-Sublattice Vacancy Recoil, Annual Modulation, Sideband,
+# Planck-Perturbative 2HDM+a Depletion & Liquid Argon Null
+# Synchronized with main_updated_v6_8.tex:
 #   - Sec. 2.3.3 (Eq. 11): Collisionless Halo Self-Scattering Gate
-#   - Sec. 4.4 (Eqs. 48-49): Multiple-Point Higgs Criticality & Coupled-2HDM Window
+#   - Sec. 4.4 (Eqs. 48-49): Multiple-Point Higgs Criticality & Planck-Perturbative
+#     2HDM+a Window (y_5(2 TeV) in [0.38, 0.44], y_5(M_P) ~ 0.43 < sqrt(4*pi))
 #   - Sec. 6.6 (Eqs. 57-58) & App. L.1-L.4 (Eqs. 177-182): Symmetric-Phase Cosserat
 #     Baseline Mass M_0 (dM_0/dv === 0) & UV-Analytic chi_S Singlet-Portal Splitting delta
 #   - Sec. 6.7.4 (Eqs. 60-64), App. B.4.2 (Eqs. 139-140) & Sec. 10.3 (Prediction #1):
-#     LUX-ZEPLIN 2.84 t-yr ROI, [270, 450] keV 3rd Helm Lobe Sideband, DarkSide-20k
-#     Liquid Argon Kinematic Cutoff, & 2HDM+a Gondolo-Gelmini Depletion
+#     LUX-ZEPLIN 2.84 t-yr ROI (Annual Avg, 280-Day LZ Calendar & Static June Ceiling),
+#     Winter ROI Shutoff, [270, 450] keV 3rd Helm Lobe Sideband, DarkSide-20k Liquid
+#     Argon Kinematic Cutoff, & Relativistic Bessel K_1/K_2 Gondolo-Gelmini Depletion
 # =============================================================================
 
-# --- 1. FUNDAMENTAL CONSTANTS & VED v6.2 PARAMETERS ---
+# --- 1. FUNDAMENTAL CONSTANTS & VED v6.8 PARAMETERS ---
 G_F = 1.1663788e-5               # Fermi constant [GeV^-2]
 HBAR_C_GEV_CM = 1.973269804e-14  # hbar * c [GeV * cm]
 HBAR_C_MEV_FM = 197.3269804      # hbar * c [MeV * fm]
@@ -33,35 +36,39 @@ GEV2_TO_CM3_S = (HBAR_C_GEV_CM**2) * C_CM_S  # 1 GeV^-2 * c in [cm^3 / s]
 AMU_GEV = 0.93149410242          # Atomic mass unit [GeV]
 M_E_GEV = 0.00051099895          # Electron mass [GeV]
 M_N_GEV = 0.9395654205           # Neutron mass [GeV]
+M_Z_GEV = 91.1876                # Z-boson pole mass [GeV]
 N_AVOGADRO = 6.02214076e23       # Avogadro constant [mol^-1]
 SEC_PER_YEAR = 365.25 * 86400.0  # Seconds per Julian year [s]
 
 # Top-down RG Thomson anchor & Multiple-Point Higgs pole benchmark (Secs. 4.1, 4.4)
 ALPHA_IR_INV = 137.035999        # Frozen Thomson endpoint (Sec. 4.1, Eq. 43)
+ALPHA_EM_MZ_INV = 127.90         # MS-bar electromagnetic coupling at M_Z (Table 1)
+ALPHA_S_MZ = 0.1180              # Strong coupling at M_Z (Sec. 1.2)
 V_EW_GEV = 246.22                # Electroweak Higgs VEV [GeV] (Sec. 4.2)
 M_T_GEV = 172.7                  # Top-quark pole mass [GeV] (Sec. 1.2)
 M_H_POLE_GEV = 125.25            # Multiple-Point tangency Higgs pole mass [GeV] (Eqs. 48-49)
+M_PHI_2HDM_GEV = 2150.0          # Heavy custodial 2HDM mass benchmark [GeV] (Sec. 4.4)
 
 # Symmetric-phase (v = 0) Cosserat Dark Matter mass M_0 (Sec. 6.6, Eq. 57: dM_0/dv === 0)
 # Anchored strictly in the unbroken symmetric phase independently of M_W or M_H(v).
 Z_EFF_BCC = 8
-MU_COSS_MIN_GEV, MU_COSS_BENCH_GEV, MU_COSS_MAX_GEV = 106.25, 125.304, 162.50
+MU_COSS_MIN_GEV, MU_COSS_BENCH_GEV, MU_COSS_MAX_GEV = 106.25, 125.3, 162.50
 M_0_MIN_GEV = Z_EFF_BCC * MU_COSS_MIN_GEV      # 850.0 GeV
 M_DM_GEV = Z_EFF_BCC * MU_COSS_BENCH_GEV       # 1002.4 GeV (Sec. 6.6 benchmark, Eq. 57)
 M_0_MAX_GEV = Z_EFF_BCC * MU_COSS_MAX_GEV      # 1300.0 GeV
 DELTA_M_EW_GEV = 0.355                         # +355 MeV 1-loop charged doublet split
 
 # UV-analytic t-channel singlet-rotor (chi_S) portal splitting (Sec. 6.6 Eq. 58 & App. L.1-L.4 Eqs. 177-182)
-LAMBDA_EFF_MIN_GEV = 1.60389e8                 # Lower portal scale -> 378.0 keV [GeV]
-LAMBDA_EFF_BENCH_GEV = (V_EW_GEV**2) / 360.2e-6  # 1.68307e8 GeV (text: 1.683e8 GeV)
+LAMBDA_EFF_MIN_GEV = (V_EW_GEV**2) / 378.0e-6   # 1.60382e8 GeV (text: 1.604e8 GeV -> 378.0 keV)
+LAMBDA_EFF_BENCH_GEV = (V_EW_GEV**2) / 360.2e-6 # 1.68307e8 GeV (text: 1.683e8 GeV -> 360.2 keV)
 DELTA_BENCH_KEV = ((V_EW_GEV**2) / LAMBDA_EFF_BENCH_GEV) * 1.0e6  # 360.20 keV (Eqs. 58, 182)
 DELTA_MAX_KEV = ((V_EW_GEV**2) / LAMBDA_EFF_MIN_GEV) * 1.0e6      # 378.00 keV
 
 # Standalone internal A_1^8 subset E_8 BPS core action reference (App. L.5 Eq. 188)
-M_PL_GEV = 1.220890e19
+M_PL_GEV = 1.2209e19
 M_PLANCK_RED_GEV = M_PL_GEV / np.sqrt(8.0 * np.pi)
 S_TOP_E8 = 16.0 * np.pi
-E8_INSTANTON_SCALE_KEV = M_PLANCK_RED_GEV * 1.0e6 * np.exp(-S_TOP_E8)  # 360.19 keV
+E8_INSTANTON_SCALE_KEV = M_PLANCK_RED_GEV * 1.0e6 * np.exp(-S_TOP_E8)  # 360.20 keV
 
 # Weak mixing angle benchmarks: Z-pole MS-bar vs. low-Q^2 polarized e-scattering limit
 SIN2_THETA_W_MZ = 0.23122
@@ -138,7 +145,7 @@ def vmin_inelastic_km_s(E_R_keV, M_A_GeV, M_DM=M_DM_GEV, delta_keV=DELTA_BENCH_K
 
 
 def earth_galactic_speed_km_s(day_of_year, v_0=238.0):
-    """Full 3D Earth speed v_E(t) [km/s] in the Galactic rest frame (Baxter et al. 2021)."""
+    """Full 3D Earth speed v_E(t) [km/s] in the Galactic rest frame (McCabe 2014; Baxter et al. 2021)."""
     v_sun = np.array([11.1, v_0 + 12.24, 7.25])
     e1 = np.array([0.9941, 0.1088, 0.0042])
     e2 = np.array([-0.0504, 0.4946, -0.8677])
@@ -224,7 +231,11 @@ def xenon_natural_differential_rate(
     shell_model_floor=0.0,
     days_array=None,
 ):
-    """Time- and isotope-averaged differential recoil rate in natural Liquid Xenon."""
+    """
+    Isotope-weighted differential recoil rate in natural Liquid Xenon averaged over days_array.
+    Defaults to a 73-point uniform 365.25-day annual calendar (pass days_array=[152.9] for static June peak,
+    or the 280-live-day WS2022+WS2024 schedule for LUX-ZEPLIN livetime weighting).
+    """
     if days_array is None:
         days_array = np.linspace(0.0, 365.25, 73, endpoint=False)
     v_E_list = np.atleast_1d(earth_galactic_speed_km_s(days_array, v_0=v_0))
@@ -253,24 +264,67 @@ def xenon_natural_differential_rate(
     return total_rate
 
 
+def evolve_y5_rge_to_planck(y5_init, mu_start=2070.0, mu_end=M_PL_GEV):
+    """
+    Integrates the 1-loop singlet-pseudoscalar Yukawa RGE (Sec. 4.4):
+      16 * pi^2 * d(y_5)/d(ln mu) = y_5 * [11 * y_5^2 - (9/2) * g_2^2 - (3/2) * g_Y^2]
+    across Table 1's piecewise electroweak thresholds up to M_P (detecting any sub-Planckian Landau pole).
+    """
+    a2_mz_inv = ALPHA_EM_MZ_INV * SIN2_THETA_W_MZ
+    ay_mz_inv = ALPHA_EM_MZ_INV * (1.0 - SIN2_THETA_W_MZ)
+
+    def inv_alphas_ew(mu):
+        a2 = a2_mz_inv - (-23.0 / 6.0) / (2.0 * np.pi) * np.log(min(mu, M_T_GEV) / M_Z_GEV)
+        ay = ay_mz_inv - (+103.0 / 18.0) / (2.0 * np.pi) * np.log(min(mu, M_T_GEV) / M_Z_GEV)
+        if mu > M_T_GEV:
+            u1 = min(mu, M_DM_GEV)
+            a2 -= (-19.0 / 6.0) / (2.0 * np.pi) * np.log(u1 / M_T_GEV)
+            ay -= (+41.0 / 6.0) / (2.0 * np.pi) * np.log(u1 / M_T_GEV)
+        if mu > M_DM_GEV:
+            u2 = min(mu, M_PHI_2HDM_GEV)
+            a2 -= (-11.0 / 6.0) / (2.0 * np.pi) * np.log(u2 / M_DM_GEV)
+            ay -= (+49.0 / 6.0) / (2.0 * np.pi) * np.log(u2 / M_DM_GEV)
+        if mu > M_PHI_2HDM_GEV:
+            a2 -= (-5.0 / 3.0) / (2.0 * np.pi) * np.log(mu / M_PHI_2HDM_GEV)
+            ay -= (+25.0 / 3.0) / (2.0 * np.pi) * np.log(mu / M_PHI_2HDM_GEV)
+        return a2, ay
+
+    def ode(t, y):
+        mu = np.exp(t)
+        a2_inv, ay_inv = inv_alphas_ew(mu)
+        g2_sq = 4.0 * np.pi / a2_inv
+        gy_sq = 4.0 * np.pi / ay_inv
+        return [(y[0] / (16.0 * (np.pi**2))) * (11.0 * (y[0] ** 2) - 4.5 * g2_sq - 1.5 * gy_sq)]
+
+    def landau_pole(t, y):
+        return y[0] - 4.0 * np.pi
+
+    landau_pole.terminal = True
+    sol = solve_ivp(ode, (np.log(mu_start), np.log(mu_end)), [y5_init], events=landau_pole, rtol=1e-9, atol=1e-11)
+    return float(np.exp(sol.t[-1])), float(sol.y[0, -1]), int(sol.status)
+
+
 def portal_2hdm_a_widths_and_sigmav(
     zeta_u,
     sin_theta_a,
     m_a0_gev=2070.0,
-    y5_portal=1.15,
+    y5_portal=0.42,
+    m_t_eff_gev=M_T_GEV,
     M_DM=M_DM_GEV,
     delta_keV=DELTA_BENCH_KEV,
     x_freeze=25.0,
+    use_relativistic_bessel=True,
 ):
     """
-    Computes Gamma(a_0 -> DM DM_bar) [split & degenerate] and the Gondolo-Gelmini thermally
+    Computes Gamma(a -> DM DM_bar) [split & degenerate] and the Gondolo-Gelmini thermally
     averaged 1S0 s-wave co-annihilation cross section <sigma_eff v> [cm^3/s] at x_f = M_DM / T_f
     including 1 / N_deg = 1 / 4 Griest-Seckel dilution across (Psi_1, Psi_2, eta_A^+, eta_B^-)
-    (Sec. 6.7.4 & Sec. 4.4 coupled-2HDM perturbativity window zeta_u in [0.50, 0.75]).
+    within the Planck-perturbative window y_5(2 TeV) in [0.38, 0.44], zeta_u in [0.50, 0.75]
+    (Secs. 4.4 & 6.7.4). Supports both exact relativistic Bessel K_1/K_2 and NR Maxwell-Boltzmann kernels.
     """
     cos_theta_a = np.sqrt(1.0 - sin_theta_a**2)
     g_dm_sq = (y5_portal * cos_theta_a) ** 2
-    g_top = zeta_u * sin_theta_a * (M_T_GEV / V_EW_GEV)
+    g_top = zeta_u * sin_theta_a * (m_t_eff_gev / V_EW_GEV)
 
     dm_masses = [
         M_DM,
@@ -289,26 +343,35 @@ def portal_2hdm_a_widths_and_sigmav(
         1.0 - 4.0 * (M_T_GEV**2) / (m_a0_gev**2)
     )
     gamma_tot = gamma_dm_split + gamma_tt
+    k2_scaled = kve(2, x_freeze)
 
     def gg_integrand(u):
         s = 4.0 * (M_DM**2) * (1.0 + u)
         beta_t = np.sqrt(1.0 - 4.0 * (M_T_GEV**2) / s)
         num = (3.0 * s / (8.0 * np.pi)) * beta_t * g_dm_sq * (g_top**2)
         den = (s - m_a0_gev**2) ** 2 + (m_a0_gev * gamma_tot) ** 2
-        sig_v_eff = 0.25 * (num / den)  # 4 diagonal channels / 16 co-annihilating pairs
+        sig_v_mol = 0.25 * (num / den)  # 4 diagonal channels / 16 co-annihilating pairs
+        if use_relativistic_bessel:
+            beta_dm = np.sqrt(u / (1.0 + u))
+            sigma_s = sig_v_mol / (2.0 * beta_dm)
+            z = 2.0 * x_freeze * np.sqrt(1.0 + u)
+            weight = (4.0 * x_freeze / (k2_scaled**2)) * u * np.sqrt(1.0 + u) * kve(1, z) * np.exp(
+                2.0 * x_freeze - z
+            )
+            return sigma_s * weight
         boltz = (2.0 / np.sqrt(np.pi)) * (x_freeze**1.5) * np.sqrt(u) * np.exp(-x_freeze * u)
-        return sig_v_eff * boltz
+        return sig_v_mol * boltz
 
-    sv_gev2, _ = quad(gg_integrand, 0.0, 2.5, limit=200)
+    sv_gev2, _ = quad(gg_integrand, 1.0e-12, 2.5, limit=200)
     return gamma_dm_split, gamma_dm_deg, sv_gev2 * GEV2_TO_CM3_S
 
 
 # --- 3. MAIN AUDIT EXECUTION & PLOTTING ---
 
 def run_dm_direct_detection_audit():
-    print("=" * 84)
-    print("VACUUM ELASTODYNAMICS (v6.2): ASYMMETRIC DIRAC DARK MATTER SUITE (SECS. 6.6-6.7.4)")
-    print("=" * 84)
+    print("=" * 88)
+    print("VACUUM ELASTODYNAMICS (v6.8): ASYMMETRIC DIRAC DARK MATTER SUITE (SECS. 6.6-6.7.4)")
+    print("=" * 88)
 
     # 1. Symmetric-Phase Cosserat Mass M_0, UV-Analytic chi_S Singlet Portal & Halo Gates
     p_h_basis = 0.5 * np.ones((2, 2))
@@ -346,7 +409,7 @@ def run_dm_direct_detection_audit():
     print(f"    Dirac Z^0 Single-Neutron sigma0: {SIGMA_N0_CM2:.3e} cm^2 (Sec. 6.7.4 Eq. 62 & App. B Eq. 140: 7.43e-39 cm^2)")
     print(f"    Self-Scattering Gate (Eq. 11):   v_rel >= {v_self_kms:.1f} km/s | sigma/M = {sigma_self_over_m_cm2_g:.2e} cm^2/g")
     print(f"    Excited Decay (Psi2->Psi1+gam):  tau_gamma = {tau_gamma_s:.2f} s => v*tau ~ {500.0*tau_gamma_s:.0f} km >> 1.5 m TPC")
-    print("-" * 84)
+    print("-" * 88)
 
     # 2. Nuclear Form-Factor, M_0 Bracket Stability & [270, 450] keV Sideband Geometry
     A_xe_amu_mean = sum(m_amu * ab for _, m_amu, ab in XENON_ISOTOPES)
@@ -359,6 +422,8 @@ def run_dm_direct_detection_audit():
 
     QW2_mZ = weak_nuclear_charge_sq(54, A_xe_paper_ref - 54, SIN2_THETA_W_MZ)
     QW2_lowQ = weak_nuclear_charge_sq(54, A_xe_paper_ref - 54, SIN2_THETA_W_LOWQ)
+    QW2_131_mZ = weak_nuclear_charge_sq(54, 131 - 54, SIN2_THETA_W_MZ)
+    QW2_131_lowQ = weak_nuclear_charge_sq(54, 131 - 54, SIN2_THETA_W_LOWQ)
     F2_248 = float(helm_form_factor_sq(248.0, A_xe_paper_ref, M_xe_mean))
     F2_350 = float(helm_form_factor_sq(350.0, A_xe_paper_ref, M_xe_mean))
 
@@ -385,18 +450,23 @@ def run_dm_direct_detection_audit():
     )
     print(f"    Helm Radius R_1 (A=131.3):       {R1_xe:.3f} fm (q*R_1 at 248 keV = {q_248_fm_inv * R1_xe:.3f})")
     print(f"    F_Helm^2(248 keV):               {F2_248:.3e} (Paper: 1.58e-4)")
-    print(f"    Coherent Product Q_W^2 * F^2:    {QW2_mZ * F2_248:.3f} - {QW2_lowQ * F2_248:.3f} (Paper rounded: 0.84 - 0.88)")
+    print(
+        f"    Coherent Product Q_W^2 * F^2:    {QW2_mZ * F2_248:.3f} - {QW2_lowQ * F2_248:.3f} "
+        f"(N=77 131Xe * 1.58e-4: {QW2_131_mZ * 1.58e-4:.2f} - {QW2_131_lowQ * 1.58e-4:.2f})"
+    )
     print(f"    2nd Helm Diffraction Zero:       E_R = {ER_node2_keV:.1f} keV (Paper: 278.5 keV)")
     print(f"    Required v_min(248 keV):         {vmin_248:.1f} km/s (Eq. 64; Paper: ~777 km/s)")
     print(f"    Global Kinematic Optimum:        E_R,opt = {ER_opt_keV:.1f} keV, min(v_min) = {vmin_opt_kms:.1f} km/s")
     print(f"    3rd Helm Lobe Rebound (350 keV): F_Helm^2(350 keV) = {F2_350:.2e} (Paper: 1.73e-4)")
-    print("-" * 84)
+    print("-" * 88)
 
-    # 3. Gaia DR3 Escape-Speed Integration (2.84 tonne-yr) Across WIMP ROI & High-Energy Sideband
+    # 3. Gaia DR3 Escape-Speed Integration (2.84 t-yr): Annual Avg, 280-Day LZ Calendar & Static June Peak
     ER_calc = np.linspace(50.0, 550.0, 2501)
     dE = ER_calc[1] - ER_calc[0]
     lz_exposure_tyr = 2.84
+    sigma_bins = 23.0 / dE
 
+    # Full-year 73-point uniform annual average
     dR_low_full = xenon_natural_differential_rate(
         ER_calc, v_0=238.0, v_esc=526.8, rho_DM_GeV_cm3=0.30,
         sin2_tw=SIN2_THETA_W_MZ, nr_efficiency=0.82, shell_model_floor=0.0,
@@ -405,10 +475,33 @@ def run_dm_direct_detection_audit():
         ER_calc, v_0=238.0, v_esc=530.0, rho_DM_GeV_cm3=0.40,
         sin2_tw=SIN2_THETA_W_LOWQ, nr_efficiency=0.85, shell_model_floor=0.0,
     )
-
-    sigma_bins = 23.0 / dE
     dR_low_sm_full = gaussian_filter1d(dR_low_full, sigma=sigma_bins, mode="constant", cval=0.0)
     dR_high_sm_full = gaussian_filter1d(dR_high_full, sigma=sigma_bins, mode="constant", cval=0.0)
+
+    # LUX-ZEPLIN 280-live-day multi-season calendar (60d WS2022 Dec 23-May 11 + 220d WS2024 Mar 27-Apr 1)
+    days_lz_280 = np.concatenate([
+        np.linspace(-8.0, 131.0, 60) % 365.25,
+        np.linspace(86.0, 86.0 + 371.0, 220) % 365.25,
+    ])
+    dR_lz280_lo = xenon_natural_differential_rate(
+        ER_calc, v_0=238.0, v_esc=526.8, rho_DM_GeV_cm3=0.30,
+        sin2_tw=SIN2_THETA_W_MZ, nr_efficiency=0.82, days_array=days_lz_280,
+    )
+    dR_lz280_hi = xenon_natural_differential_rate(
+        ER_calc, v_0=238.0, v_esc=530.0, rho_DM_GeV_cm3=0.40,
+        sin2_tw=SIN2_THETA_W_LOWQ, nr_efficiency=0.85, days_array=days_lz_280,
+    )
+
+    # Static June peak Earth-velocity ceiling (day = 152.9, v_E = 266.5 km/s)
+    days_june_peak = np.array([152.9])
+    dR_june_lo = xenon_natural_differential_rate(
+        ER_calc, v_0=238.0, v_esc=526.8, rho_DM_GeV_cm3=0.30,
+        sin2_tw=SIN2_THETA_W_MZ, nr_efficiency=0.82, days_array=days_june_peak,
+    )
+    dR_june_hi = xenon_natural_differential_rate(
+        ER_calc, v_0=238.0, v_esc=530.0, rho_DM_GeV_cm3=0.40,
+        sin2_tw=SIN2_THETA_W_LOWQ, nr_efficiency=0.85, days_array=days_june_peak,
+    )
 
     # Separate true E_R <= 270 keV vs. 3rd-lobe resolution feed-down (E_R > 270 keV) into smeared ROI
     dR_high_true_le270_sm = gaussian_filter1d(
@@ -433,6 +526,22 @@ def run_dm_direct_detection_audit():
     N_roi_high = lz_exposure_tyr * trapezoid(dR_high_smeared[mask_roi], ER_grid[mask_roi])
     N_roi_unsm_low = lz_exposure_tyr * trapezoid(dR_low[mask_roi], ER_grid[mask_roi])
     N_roi_unsm_high = lz_exposure_tyr * trapezoid(dR_high[mask_roi], ER_grid[mask_roi])
+    N_lz280_lo = lz_exposure_tyr * trapezoid(
+        gaussian_filter1d(dR_lz280_lo, sigma=sigma_bins, mode="constant", cval=0.0)[mask_roi_full],
+        ER_calc[mask_roi_full],
+    )
+    N_lz280_hi = lz_exposure_tyr * trapezoid(
+        gaussian_filter1d(dR_lz280_hi, sigma=sigma_bins, mode="constant", cval=0.0)[mask_roi_full],
+        ER_calc[mask_roi_full],
+    )
+    N_june_lo = lz_exposure_tyr * trapezoid(
+        gaussian_filter1d(dR_june_lo, sigma=sigma_bins, mode="constant", cval=0.0)[mask_roi_full],
+        ER_calc[mask_roi_full],
+    )
+    N_june_hi = lz_exposure_tyr * trapezoid(
+        gaussian_filter1d(dR_june_hi, sigma=sigma_bins, mode="constant", cval=0.0)[mask_roi_full],
+        ER_calc[mask_roi_full],
+    )
     N_high_true_le270 = lz_exposure_tyr * trapezoid(dR_high_true_le270_sm[mask_roi_full], ER_calc[mask_roi_full])
     N_high_feed_gt270 = lz_exposure_tyr * trapezoid(dR_high_feed_gt270_sm[mask_roi_full], ER_calc[mask_roi_full])
     N_le270_low = lz_exposure_tyr * trapezoid(dR_low_sm_full[mask_full_le270], ER_calc[mask_full_le270])
@@ -440,6 +549,15 @@ def run_dm_direct_detection_audit():
 
     sb_ratio_hi = trapezoid(dR_high[mask_sideband], ER_grid[mask_sideband]) / trapezoid(dR_high[mask_roi], ER_grid[mask_roi])
     sb_ratio_lo = trapezoid(dR_low[mask_sideband], ER_grid[mask_sideband]) / trapezoid(dR_low[mask_roi], ER_grid[mask_roi])
+
+    # Winter ROI shutoff duration across mean 131.3Xe (E_R <= 270 keV vs. global all-E_R optimum 321.0 keV)
+    days_fine = np.linspace(0.0, 365.25, 7305, endpoint=False)
+    v_E_fine = earth_galactic_speed_km_s(days_fine, v_0=238.0)
+    vmin_270_mean = float(vmin_inelastic_km_s(270.0, M_xe_mean))
+    shutoff_roi_530_mo = float(np.mean((530.0 + v_E_fine) < vmin_270_mean) * 12.0)
+    shutoff_roi_527_mo = float(np.mean((526.8 + v_E_fine) < vmin_270_mean) * 12.0)
+    shutoff_glob_530_mo = float(np.mean((530.0 + v_E_fine) < vmin_opt_kms) * 12.0)
+    shutoff_glob_527_mo = float(np.mean((526.8 + v_E_fine) < vmin_opt_kms) * 12.0)
 
     # Tree-level chi_S portal upper-window benchmark (delta = 378.0 keV at SHM v_esc = 550-555 km/s, Sec. 6.7.4)
     dR_378_lo = xenon_natural_differential_rate(
@@ -468,22 +586,30 @@ def run_dm_direct_detection_audit():
     v_E_yr = earth_galactic_speed_km_s(days_yr, v_0=238.0)
     v_E_june16 = earth_galactic_speed_km_s(167.0, v_0=238.0)
 
-    print("[3. LUX-ZEPLIN Gaia DR3 ROI (E_R in [175, 270] keV) & Sideband (2.84 t-yr)]")
+    print("[3. LUX-ZEPLIN Gaia DR3 ROI (E_R in [175, 270] keV), Annual Modulation & Sideband (2.84 t-yr)]")
     print(f"    Gaia DR3 Lab v_max Band (530):   {530.0 + np.min(v_E_yr):.1f} - {530.0 + np.max(v_E_yr):.1f} km/s (June 16: {530.0 + v_E_june16:.1f} km/s)")
     print(
-        f"    Predicted LZ WIMP-ROI Yield:     {N_roi_low:.2f} - {N_roi_high:.2f} convolved "
+        f"    365-Day Annual-Avg ROI Yield:    {N_roi_low:.2f} - {N_roi_high:.2f} convolved "
         f"(unsmeared: {N_roi_unsm_low:.2f} - {N_roi_unsm_high:.2f}; E_R<=270 tail: {N_le270_low:.2f} - {N_le270_high:.2f})"
+    )
+    print(
+        f"    LZ 280-Day Calendar vs. June:    LZ-280d = {N_lz280_lo:.2f} - {N_lz280_hi:.2f} events | "
+        f"Static June Peak = {N_june_lo:.2f} - {N_june_hi:.2f} (Avg/June = {N_roi_low/N_june_lo:.2f}-{N_roi_high/N_june_hi:.2f})"
+    )
+    print(
+        f"    Winter Shutoff (131.3Xe, 530..526.8): ROI [175,270] = {shutoff_roi_530_mo:.1f} - {shutoff_roi_527_mo:.1f} mo "
+        f"(Global all-E_R: {shutoff_glob_530_mo:.1f} - {shutoff_glob_527_mo:.1f} mo)"
     )
     print(
         f"    Upper-Band S1_c=600 phd Split:   {N_high_true_le270:.2f} from true E_R<=270 keV + "
         f"{N_high_feed_gt270:.2f} feed-down from 3rd lobe (Rodd et al. 2026)"
     )
-    print(f"    Unattenuated [270,450] Sideband: {sb_ratio_hi:.2f}x - {sb_ratio_lo:.2f}x WIMP-ROI raw rate (Paper Sec. 6.7.4: 3.0x-4.1x)")
+    print(f"    Unattenuated [270,450] Sideband: {sb_ratio_hi:.2f}x - {sb_ratio_lo:.2f}x WIMP-ROI raw rate (Paper Sec. 6.7.4: >= 3x)")
     print(
-        f"    Upper Portal Split (378 keV):    N_ROI(v_esc=550-555) = {N_roi_378_lo:.2f}-{N_roi_378_hi:.2f} events | "
+        f"    Upper Portal Split (378 keV):    N_ROI(v_esc=550-555, annual avg) = {N_roi_378_lo:.2f}-{N_roi_378_hi:.2f} events | "
         f"E_R,opt = {ER_opt_378:.1f} keV | Sideband(550) = {sb_ratio_378_550:.1f}x"
     )
-    print("-" * 84)
+    print("-" * 88)
 
     # 4. Binary Falsification Test: Liquid Argon (40Ar, DarkSide-20k, 200 tonne-yr)
     A_ar_num, A_ar_amu, Z_ar = 40, 39.962383, 18
@@ -509,29 +635,47 @@ def run_dm_direct_detection_audit():
     )
     print(f"    Argon Velocity Threshold:        {v_thresh_ar_km_s:.1f} km/s >> v_max,lab (Paper: 1343 km/s)")
     print(f"    DarkSide-20k Yield (200 t-yr):   {N_darkside_200tyr:.6f} events (Kinematic Cutoff Across All M_0)")
-    print("-" * 84)
+    print("-" * 88)
 
-    # 5. 2HDM+a Symmetric Anti-Vacancy Depletion (Gondolo-Gelmini) & IceCube Solar-Capture Safeguard
-    gam_split_lo, gam_deg_lo, sv_lo = portal_2hdm_a_widths_and_sigmav(zeta_u=0.70, sin_theta_a=0.30)
-    _, _, sv_hi = portal_2hdm_a_widths_and_sigmav(zeta_u=0.75, sin_theta_a=0.39)
+    # 5. Planck-Perturbative 2HDM+a Depletion (Secs. 4.4 & 6.7.4) & IceCube Solar-Capture Safeguard
+    _, y5_at_mp, st_42 = evolve_y5_rge_to_planck(0.42)
+    mu_landau_115, _, st_115 = evolve_y5_rge_to_planck(1.15)
+    assert st_42 == 0 and y5_at_mp < np.sqrt(4.0 * np.pi), "y_5 = 0.42 failed Planck perturbativity!"
+    assert st_115 == 1, "Legacy y_5 = 1.15 expected to trigger sub-Planckian Landau pole!"
+
+    gam_lo, _, _ = portal_2hdm_a_widths_and_sigmav(zeta_u=0.7143, sin_theta_a=0.42, y5_portal=0.40)
+    gam_hi, _, _ = portal_2hdm_a_widths_and_sigmav(zeta_u=0.70, sin_theta_a=0.30, y5_portal=0.42)
+    _, _, sv_bessel_lo = portal_2hdm_a_widths_and_sigmav(
+        zeta_u=0.70, sin_theta_a=0.30, y5_portal=0.40, use_relativistic_bessel=True
+    )
+    _, _, sv_bessel_hi = portal_2hdm_a_widths_and_sigmav(
+        zeta_u=0.75, sin_theta_a=0.40, y5_portal=0.44, use_relativistic_bessel=True
+    )
+    _, _, sv_nrmb_hi = portal_2hdm_a_widths_and_sigmav(
+        zeta_u=0.75, sin_theta_a=0.40, y5_portal=0.44, use_relativistic_bessel=False
+    )
     sv_therm = 4.25e-26  # canonical 1 TeV asymmetric/Dirac thermal relic benchmark [cm^3 / s]
 
     M_fe = nuclear_mass_gev(55.934937, 26)
     mu_fe = (M_DM_GEV * M_fe) / (M_DM_GEV + M_fe)
     v_thresh_fe_km_s = C_KM_S * np.sqrt((2.0 * DELTA_BENCH_KEV * 1.0e-6) / mu_fe)
 
-    print("[5. 2HDM+a Gondolo-Gelmini Depletion & IceCube Solar-Capture Safety (Pospelov & Ramani 2026)]")
+    print("[5. Planck-Perturbative 2HDM+a Depletion & IceCube Solar-Capture Safety (Secs. 4.4 & 6.7.4)]")
     print(
-        f"    2HDM+a Width (m_a0 = 2.07 TeV):  Gamma(a_0 -> DM DM_bar) = {gam_split_lo:.1f} GeV "
-        f"(degenerate: {gam_deg_lo:.1f} GeV; Paper: 98.4 / 98.7 GeV)"
+        f"    1-Loop y_5 Perturbativity Gate:  y_5(2.07 TeV) = 0.42 -> y_5(M_P) = {y5_at_mp:.3f} < sqrt(4*pi) "
+        f"(vs. legacy y_5=1.15 Landau pole at {mu_landau_115:.2e} GeV)"
     )
     print(
-        f"    Gondolo-Gelmini <sigma_eff v>:   {sv_lo:.2e} - {sv_hi:.2e} cm^3/s across zeta_u*sin(theta_a) in [0.21, 0.30] "
-        f"({sv_lo/sv_therm:.0f}x-{sv_hi/sv_therm:.0f}x thermal => n_bar/n << 10^-11)"
+        f"    2HDM+a Width (m_a = 2.07 TeV):   Gamma(a -> DM DM_bar) = {gam_lo:.2f} - {gam_hi:.2f} GeV "
+        f"across y_5 in [0.40, 0.42], sin(theta_a) in [0.30, 0.42] (Paper: 10.8 - 13.2 GeV)"
+    )
+    print(
+        f"    Bessel Gondolo-Gelmini <sigma v>: {sv_bessel_lo:.2e} - {sv_bessel_hi:.2e} cm^3/s [NR-MB ceiling: {sv_nrmb_hi:.2e}] "
+        f"({sv_bessel_lo/sv_therm:.0f}x-{sv_nrmb_hi/sv_therm:.0f}x thermal => n_bar/n << 10^-11)"
     )
     print(f"    Solar 56Fe Capture Threshold:    {v_thresh_fe_km_s:.1f} km/s (< v_esc,solar_core ~ 1385 km/s)")
     print("    Discrete Z_4^vac & P_M = -1:     m_Maj === 0, n_Psi1_bar/n_Psi1 << 10^-11 => Solar <sigma*v> = 0")
-    print("=" * 84)
+    print("=" * 88)
 
     # --- 6. TWO-PANEL PUBLICATION FIGURE (INCLUDES [270, 450] keV 3RD HELM LOBE SIDEBAND) ---
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.4))
@@ -560,16 +704,16 @@ def run_dm_direct_detection_audit():
     ax1.grid(True, alpha=0.3)
     ax1.legend(loc="upper right", fontsize=8.4, framealpha=0.93)
 
-    # Panel (b): LUX-ZEPLIN 2.84 tonne-yr Spectrum Across WIMP ROI [175, 270] & Sideband [270, 450]
+    # Panel (b): LUX-ZEPLIN 2.84 tonne-yr Annual-Averaged Spectrum Across ROI [175, 270] & Sideband [270, 450]
     dN_raw_mid = lz_exposure_tyr * 0.5 * (dR_low + dR_high)
     dN_low_sm = lz_exposure_tyr * dR_low_smeared
     dN_high_sm = lz_exposure_tyr * dR_high_smeared
 
     ax2.plot(ER_grid, dN_raw_mid, color="steelblue", ls="--", lw=1.6,
-             label="Unsmeared Xenon Spectrum (2nd & 3rd Helm Lobes)")
+             label="Unsmeared Annual-Avg Xe Spectrum (2nd & 3rd Lobes)")
     ax2.fill_between(
         ER_grid, dN_low_sm, dN_high_sm, color="royalblue", alpha=0.28,
-        label=rf"Gaia DR3 Convolved ROI Band ($N_{{\mathrm{{ROI}}}} = {N_roi_low:.2f}-{N_roi_high:.2f}$ events)",
+        label=rf"Gaia DR3 Annual-Avg ROI Band ($N_{{\mathrm{{ROI}}}} = {N_roi_low:.2f}-{N_roi_high:.2f}$ events)",
     )
     ax2.plot(ER_grid, 0.5 * (dN_low_sm + dN_high_sm), color="navy", lw=2.2,
              label=r"VED Mean Reconstructed Spectrum ($\sigma_{E_R} = 23\ \mathrm{keV}$)")
