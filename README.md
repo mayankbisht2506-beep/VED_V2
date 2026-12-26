@@ -1,6 +1,4 @@
-import re
-
-readme_prev = r"""# Vacuum Elastodynamics: Verification & Validation Suite
+Vacuum Elastodynamics: Verification & Validation Suite
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.17666785.svg)](https://doi.org/10.5281/zenodo.17666785)
 [![GitHub](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/mayankbisht2506-beep/VED_V2.git)
