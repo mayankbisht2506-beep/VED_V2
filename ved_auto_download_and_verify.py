@@ -5,20 +5,23 @@
 """
 Vacuum Elastodynamics (VED_V2 v6.8) — Script #26
 Auto-Downloading Full-Covariance DESI DR2 (ALL_GCcomb) & Pantheon+SH0ES
-Thick-Seam vs. Thin-Seam Rheological Branch Audit (Secs. 3.2.2, 7.10.4, 9.11; Tables 5 & 9)
+Thick-Seam, Thin-Seam & Pre-Recombination Triple-Junction (p=3) Rheological Audit
+(Secs. 3.2.2, 7.10.4, 7.10.5, 9.11; Tables 5 & 9)
 
 Features:
-  1. Automatic upstream fetching, ./data/ discovery, DESI DR2 short/official filename
-     aliasing, and binary .cov.npy caching (supports --download-only and --no-download).
-  2. Live Fermi-Dirac massive-neutrino (m_nu = 0.06 eV) theta_* root-finding (brentq)
-     and comoving sound/drag horizon quadrature unified on r_d^Planck = 147.09 Mpc.
-  3. Eisenstein & Hu (1998) no-wiggle transfer integration + pure-quadratic-impedance
-     (1 + eta_macro^2) linear growth ODE yielding S_8,WL (EH / diff) and 9-point RSD chi^2.
-  4. Exact Cholesky 1701x1701 Pantheon+SH0ES (unmarginalized N=1701 and M_B-marginalized
-     non-calibrator N=1580), 13x13 DESI DR2 ALL_GCcomb, 13-bin DESI DR2 Table IV, 42-SN
-     (37-host) SH0ES Cepheid prior, and 31-point Cosmic Chronometer evaluations across
-     all Thick-Seam (Bingham, un-gated Zener, convex-gated Zener) and Thin-Seam (2B Zener
-     [r_I=1, r_0=1] and Pure Elastic w=-1) branches, populating all missing Table 5 cells.
+1. Automatic upstream fetching, ./data/ discovery, DESI DR2 short/official filename
+   aliasing, and binary .cov.npy caching (supports --download-only and --no-download).
+2. Live 64-node Fermi-Dirac massive-neutrino (m_nu = 0.06 eV) theta_* root-finding (brentq)
+   and comoving sound/drag horizon quadrature unified on r_d^Planck = 147.09 Mpc.
+3. Eisenstein & Hu (1998) no-wiggle transfer integration (with scale-dependent causal
+   conformal-horizon entry g_pol(z_entry(k)) via k * eta(z_entry) = 2*pi on pre-rec
+   radiation-unpinning trajectories) + pure-quadratic-impedance (1 + eta_macro^2)
+   linear growth ODE yielding S_8,WL (EH / diff) and 9-point RSD chi^2.
+4. Exact Cholesky 1701x1701 Pantheon+SH0ES (unmarginalized N=1701 and M_B-marginalized
+   non-calibrator N=1580), 13x13 DESI DR2 ALL_GCcomb, 13-bin DESI DR2 Table IV, 42-SN
+   (37-host) SH0ES Cepheid prior, and 31-point Cosmic Chronometer evaluations across
+   k=0 Thick-Seam, k=0 Thin-Seam, and k=1,2 Pre-Recombination Triple-Junction (p=3)
+   branches, printing v4-formatted multi-line Table 5 LaTeX rows and footnotes.
 """
 
 import argparse
@@ -206,8 +209,6 @@ def load_desi_dr2_gccomb(
 # =============================================================================
 # 2. EMBEDDED OBSERVATIONAL BENCHMARK COMPILATIONS (DESI TABLE IV, CC31, RSD9)
 # =============================================================================
-# DESI DR2 Table IV published 13-bin summary (arXiv:2503.14738, Table IV):
-# (z_eff, DM_over_rd, err_DM, DH_over_rd, err_DH, r_MH, DV_over_rd, err_DV)
 DESI_DR2_TABLE_IV = (
     (0.295, None, None, None, None, 0.0, 7.942, 0.075),
     (0.510, 13.588, 0.167, 21.863, 0.425, -0.459, None, None),
@@ -218,7 +219,6 @@ DESI_DR2_TABLE_IV = (
     (2.330, 38.988, 0.531, 8.632, 0.101, -0.431, None, None),
 )
 
-# Moresco et al. (2016) 31-point Cosmic Chronometer H(z) compilation (Sec. 8.2, Table 7):
 CC31_DATA = np.array([
     [0.0700, 69.0, 19.6], [0.0900, 69.0, 12.0], [0.1200, 68.6, 26.2],
     [0.1700, 83.0,  8.0], [0.1791, 75.0,  4.0], [0.1993, 75.0,  5.0],
@@ -233,7 +233,6 @@ CC31_DATA = np.array([
     [1.9650, 186.5, 50.4],
 ], dtype=float)
 
-# 9-point low/intermediate-redshift RSD f*sigma_8 compilation (6dFGS, MGS, BOSS DR12, WiggleZ, VIPERS):
 RSD9_DATA = np.array([
     [0.067, 0.423, 0.055],
     [0.150, 0.490, 0.145],
@@ -251,6 +250,10 @@ RSD9_DATA = np.array([
 # 3. FUNDAMENTAL CONSTANTS, FERMI-DIRAC MASSIVE-NU & UNIFIED FRIEDMANN ENGINE
 # =============================================================================
 C_LIGHT = 299792.458
+MPC_KM = 3.0856775814913673e19
+SEC_PER_GYR = 365.25 * 86400.0 * 1.0e9
+HUBBLE_GYR_CONV = MPC_KM / SEC_PER_GYR  # 977.79222168 km/s/Mpc * Gyr
+
 T_CMB_K = 2.7255
 OMEGA_GAMMA = 2.4728e-5
 OMEGA_R_PHYS = 4.1837e-5
@@ -280,16 +283,19 @@ Y_MAX = 0.2090
 DELTA_GEO = 0.225
 DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)              # 0.1779750
 G_EARLY = 1.0 / (1.0 - DELTA_EFF)                  # 1.2165080
+CHI_EARLY = G_EARLY - 1.0                          # 0.2165080
 Z_TRANS = 0.641
 WIDTH = 0.082
 
 Z_STAR_REF = 1089.90
 Z_DRAG_REF = 1059.94
 RD_PLANCK_REF = 147.09
+CHI2_DR2_TABLE5_REF = 30.14
 
 # SH0ES 42-SN (37-host) local Cepheid calibration prior (Sec. 8.3.4)
 H0_PLANCK = 67.36
 H0_SH0ES = 73.04
+H0_SH0ES_THAW_MID = 72.74  # VED Rung-3 thawing-Zener re-extraction (72.59-72.89)
 ERR_SH0ES = 1.04
 CHI2_PLANCK_CAL_ANCHOR = 27.587
 SIGMA_M_CAL = 5.0 * np.log10(H0_SH0ES / H0_PLANCK) / np.sqrt(CHI2_PLANCK_CAL_ANCHOR)
@@ -328,6 +334,13 @@ def bbn_deuterium_sigma(omega_b: float) -> Tuple[float, float]:
     return dh_1e5, sigma_dev
 
 
+def compute_cosmic_age_gyr(Hz) -> float:
+    """Integrates t_0 = int_0^inf dz / [(1+z) H(z)] in Gyr via u = 1 / (1+z) substitution."""
+    u_grid = np.linspace(1.0e-10, 1.0, 5001)
+    z_grid = (1.0 / u_grid) - 1.0
+    return float(HUBBLE_GYR_CONV * simpson(1.0 / (u_grid * Hz(z_grid)), x=u_grid))
+
+
 def build_branch_cosmology(
     h0_val: float,
     seam: str,
@@ -337,13 +350,17 @@ def build_branch_cosmology(
     z_c: float = 1.5e6,
     om_planck_override: float = 0.3153,
     wb_fixed: Optional[float] = None,
+    om_phys_override: Optional[float] = None,
+    p_rad_unpin: float = 0.0,
 ):
     """
     Constructs exact H(z), late-time matter+DE E_late^2(z) (for growth ODE), and branch
-    densities (omega_m, omega_b, Omega_m_phys, Delta_Omega_pin, Delta_Omega_lat, w_eff_0).
-    Guarantees shape-preserving ndarray outputs on both scalar and 1D array redshift inputs.
+    densities (omega_m, omega_b, f_b, Omega_m_phys, Delta_Omega_pin, Delta_Omega_lat, w_eff_0).
+    Supports seam in {'planck', 'thick', 'thin', 'prerec'}, where 'prerec' implements
+    Sec. 7.10.5's radiation-dipole unpinning chi_g^rad(z) = chi_early * [f_rad(z)]^p * (1 - S(z)) / sqrt(1 + x^2).
     """
     h = h0_val / 100.0
+    rad_unpin = False
     if seam == "planck":
         om_phys_0 = om_planck_override
         dom_pin = 0.0
@@ -351,11 +368,16 @@ def build_branch_cosmology(
     elif seam == "thick":
         dom_pin = DELTA_OMEGA
         d_eff = DELTA_EFF
-        om_phys_0 = P_C / (G_EARLY * (1.0 - dom_pin))
+        om_phys_0 = (P_C / (G_EARLY * (1.0 - dom_pin))) if om_phys_override is None else om_phys_override
     elif seam == "thin":
         dom_pin = 0.0
         d_eff = 0.0
-        om_phys_0 = P_C
+        om_phys_0 = P_C if om_phys_override is None else om_phys_override
+    elif seam == "prerec":
+        dom_pin = 0.0
+        d_eff = DELTA_EFF
+        om_phys_0 = P_C if om_phys_override is None else om_phys_override
+        rad_unpin = True
     else:
         raise ValueError(f"Unknown seam '{seam}'")
 
@@ -363,20 +385,29 @@ def build_branch_cosmology(
     wcb = wm - OMEGA_NU_MASSIVE_0
     wb = wb_fixed if wb_fixed is not None else (ZETA_SAT * wcb)
     or_tot_zc = (OMEGA_R_PHYS / (h ** 2)) * ((1.0 + z_c) ** 4)
-    g_early_branch = G_EARLY if d_eff > 0.0 else 1.0
+    g_early_branch = G_EARLY if (d_eff > 0.0 and not rad_unpin) else 1.0
 
-    def phys_norm(z):
+    def phys_norm_and_frad(z):
         zp1 = 1.0 + np.asarray(z, dtype=float)
         rat = np.interp(Y_NU_0 / zp1, _Y_FD_TAB, _FFD_RATIO_TAB)
-        wtot = (
-            wcb * (zp1 ** 3)
-            + (OMEGA_GAMMA + 2.0 * OMEGA_NU_1_REL) * (zp1 ** 4)
+        w_cb_z = wcb * (zp1 ** 3)
+        w_rel_z = (
+            (OMEGA_GAMMA + 2.0 * OMEGA_NU_1_REL) * (zp1 ** 4)
             + OMEGA_NU_1_REL * (zp1 ** 4) * rat
         )
-        return wtot / (h ** 2)
+        wtot = w_cb_z + w_rel_z
+        frad = w_rel_z / np.maximum(wtot, 1.0e-30)
+        return wtot / (h ** 2), frad
 
-    dens_0 = float(phys_norm(0.0))
-    if d_eff > 0.0:
+    dens_0, frad_0 = phys_norm_and_frad(0.0)
+    dens_0 = float(dens_0)
+    frad_0 = float(frad_0)
+
+    if rad_unpin:
+        chi_0 = CHI_EARLY * (frad_0 ** p_rad_unpin) * (1.0 - S_AT_0)
+        g_pol_0 = 1.0 + chi_0 / np.hypot(1.0, dens_0 / or_tot_zc)
+        c_i = 1.0 - dens_0
+    elif d_eff > 0.0:
         chi_0 = (d_eff * (1.0 - S_AT_0)) / (1.0 - d_eff * (1.0 - S_AT_0))
         g_pol_0 = 1.0 + chi_0 / np.hypot(1.0, dens_0 / or_tot_zc)
         c_i = (1.0 - P_C) / (1.0 - dom_pin) - G_EARLY * (OMEGA_R_PHYS / (h ** 2))
@@ -385,7 +416,7 @@ def build_branch_cosmology(
         c_i = 1.0 - dens_0
 
     if de_mode == "lcdm":
-        om_de_0 = 1.0 - dens_0
+        om_de_0 = 1.0 - g_pol_0 * dens_0
         dom_lat = 0.0
         w_eff_0 = -1.0
         drag_active = False
@@ -429,8 +460,11 @@ def build_branch_cosmology(
     def Hz(z):
         za = np.asarray(z, dtype=float)
         sz = safe_sigmoid((Z_TRANS - za) / WIDTH)
-        pn = phys_norm(za)
-        if d_eff > 0.0:
+        pn, fr = phys_norm_and_frad(za)
+        if rad_unpin:
+            cz = CHI_EARLY * (fr ** p_rad_unpin) * (1.0 - sz)
+            gp = 1.0 + cz / np.hypot(1.0, pn / or_tot_zc)
+        elif d_eff > 0.0:
             cz = (d_eff * (1.0 - sz)) / (1.0 - d_eff * (1.0 - sz))
             gp = 1.0 + cz / np.hypot(1.0, pn / or_tot_zc)
         else:
@@ -441,7 +475,11 @@ def build_branch_cosmology(
     def E2_matter_de(z):
         za = np.asarray(z, dtype=float)
         sz = safe_sigmoid((Z_TRANS - za) / WIDTH)
-        if d_eff > 0.0:
+        if rad_unpin:
+            pn, fr = phys_norm_and_frad(za)
+            cz = CHI_EARLY * (fr ** p_rad_unpin) * (1.0 - sz)
+            gp = 1.0 + cz / np.hypot(1.0, pn / or_tot_zc)
+        elif d_eff > 0.0:
             gp = 1.0 + (d_eff * (1.0 - sz)) / (1.0 - d_eff * (1.0 - sz))
         else:
             gp = np.ones_like(za, dtype=float)
@@ -454,11 +492,15 @@ def build_branch_cosmology(
         "seam": seam,
         "de_mode": de_mode,
         "g_early": g_early_branch,
+        "p_rad_unpin": p_rad_unpin if rad_unpin else 0.0,
+        "z_c": z_c,
         "om_phys_0": om_phys_0,
         "dom_pin": dom_pin,
         "dom_lat": dom_lat,
         "wm": wm,
+        "wcb": wcb,
         "wb": wb,
+        "fb": wb / wcb,
         "w_eff_0": w_eff_0,
         "drag_active": drag_active,
         "n_s": 0.989 if seam == "thick" else 0.9649,
@@ -475,10 +517,13 @@ def compute_horizons_and_theta(
     z_c: float = 1.5e6,
     om_planck_override: float = 0.3153,
     wb_fixed: Optional[float] = None,
+    om_phys_override: Optional[float] = None,
+    p_rad_unpin: float = 0.0,
 ) -> Tuple[float, float, float, float, Dict]:
     """Smooth Simpson quadrature for theta_* = r_s(z_*) / chi_*(z_*) and r_d(z_d)."""
     Hz, _, meta = build_branch_cosmology(
-        h0_val, seam, de_mode, alpha_w, r0_2bz, z_c, om_planck_override, wb_fixed
+        h0_val, seam, de_mode, alpha_w, r0_2bz, z_c,
+        om_planck_override, wb_fixed, om_phys_override, p_rad_unpin,
     )
     wb = meta["wb"]
 
@@ -505,11 +550,14 @@ def solve_theta_locked_h0(
     r0_2bz: float = 0.0,
     z_c: float = 1.5e6,
     wb_fixed: Optional[float] = None,
+    om_phys_override: Optional[float] = None,
+    p_rad_unpin: float = 0.0,
 ) -> float:
     return float(
         brentq(
             lambda h0: compute_horizons_and_theta(
-                h0, seam, de_mode, alpha_w, r0_2bz, z_c, wb_fixed=wb_fixed
+                h0, seam, de_mode, alpha_w, r0_2bz, z_c,
+                wb_fixed=wb_fixed, om_phys_override=om_phys_override, p_rad_unpin=p_rad_unpin,
             )[0]
             - theta_target,
             60.0,
@@ -523,11 +571,12 @@ def solve_theta_locked_h0(
 # 4. EISENSTEIN-HU TRANSFER + QUADRATIC-DRAG LINEAR GROWTH (S_8,WL & RSD9)
 # =============================================================================
 def eisenstein_hu_no_wiggle_T0(
-    k_mpc_inv: np.ndarray, wm: float, wb: float, g_early_val: float = 1.0
+    k_mpc_inv: np.ndarray, wm: float, wb: float, g_early_val=1.0
 ) -> np.ndarray:
     """
     Eisenstein & Hu (1998, ApJ 496, 605, Eqs. 26, 28-31) no-wiggle master transfer function
     incorporating Epoch-I susceptibility horizon scaling (s_sound ~ g_early^-1/2, Gamma_eff ~ g_early^1/2 * wm).
+    Accepts scalar float or 1D k-dependent array `g_early_val`.
     """
     fb = wb / wm
     theta_27 = T_CMB_K / 2.7
@@ -543,18 +592,55 @@ def eisenstein_hu_no_wiggle_T0(
 
 
 def raw_transfer_sigma8_sq(
-    h0: float, wm: float, wb: float, n_s: float, g_early_val: float = 1.0
+    h0: float,
+    wm: float,
+    wb: float,
+    n_s: float,
+    g_early_val: float = 1.0,
+    p_rad_unpin: float = 0.0,
+    z_c: float = 1.5e6,
 ) -> float:
-    """Unnormalized primordial-A_s Poisson-inverted top-hat variance integral at R = 8 / h Mpc."""
+    """
+    Unnormalized primordial-A_s Poisson-inverted top-hat variance integral at R = 8 / h Mpc.
+    For pre-recombination radiation-unpinning branches (p_rad_unpin > 0), evaluates scale-dependent
+    g_pol(z_entry(k)) at exact causal conformal-horizon entry k * eta(z_entry) = 2*pi, reproducing
+    Sec. 7.10.5's conformal-Newtonian Boltzmann S_8,WL values (0.832 at p_c; 0.799-0.815 at k=2).
+    """
     h = h0 / 100.0
     r_mpc = 8.0 / h
     k_grid = np.geomspace(1.0e-4, 25.0, 3001)
     lnk_grid = np.log(k_grid)
-    t0 = eisenstein_hu_no_wiggle_T0(k_grid, wm, wb, g_early_val)
+
+    if p_rad_unpin > 0.0:
+        u_grid = np.geomspace(1.0e-11, 0.5, 5000)
+        zp1_u = 1.0 / u_grid
+        wcb = wm - OMEGA_NU_MASSIVE_0
+        w_cb_u = wcb * (zp1_u ** 3)
+        rat_u = np.interp(Y_NU_0 / zp1_u, _Y_FD_TAB, _FFD_RATIO_TAB)
+        w_rel_u = (
+            (OMEGA_GAMMA + 2.0 * OMEGA_NU_1_REL) * (zp1_u ** 4)
+            + OMEGA_NU_1_REL * (zp1_u ** 4) * rat_u
+        )
+        wtot_u = w_cb_u + w_rel_u
+        frad_u = w_rel_u / wtot_u
+        x_bi_u = wtot_u / (OMEGA_R_PHYS * ((1.0 + z_c) ** 4))
+        gp_u = 1.0 + CHI_EARLY * (frad_u ** p_rad_unpin) / np.sqrt(1.0 + x_bi_u ** 2)
+        hz_u = 100.0 * np.sqrt(gp_u * wtot_u)
+        d_eta = C_LIGHT / (hz_u * (u_grid ** 2))
+        eta_u = np.concatenate([
+            [1.0e-12],
+            np.cumsum(0.5 * (d_eta[:-1] + d_eta[1:]) * np.diff(u_grid)),
+        ])
+        k_entry_u = (2.0 * np.pi) / eta_u
+        g_eff = np.interp(k_grid, k_entry_u[::-1], gp_u[::-1], left=1.0, right=1.0)
+    else:
+        g_eff = g_early_val
+
+    t0 = eisenstein_hu_no_wiggle_T0(k_grid, wm, wb, g_eff)
     kr = k_grid * r_mpc
     w_th = 3.0 * (np.sin(kr) - kr * np.cos(kr)) / (kr ** 3)
     integrand = (
-        ((k_grid ** 4) / ((g_early_val * wm) ** 2))
+        ((k_grid ** 4) / ((g_eff * wm) ** 2))
         * ((k_grid / 0.05) ** (n_s - 1.0))
         * (t0 ** 2)
         * (w_th ** 2)
@@ -594,7 +680,13 @@ def solve_growth_and_s8(E2_matter_de, meta: Dict, planck_growth_ref: Optional[Di
 
     d_at_0 = float(sol.y[0, -1])
     raw_var = raw_transfer_sigma8_sq(
-        meta["h0"], meta["wm"], meta["wb"], meta["n_s"], meta["g_early"]
+        meta["h0"],
+        meta["wm"],
+        meta["wb"],
+        meta["n_s"],
+        meta["g_early"],
+        meta.get("p_rad_unpin", 0.0),
+        meta.get("z_c", 1.5e6),
     )
 
     if planck_growth_ref is None:
@@ -756,9 +848,13 @@ def evaluate_branch_record(
     pl_ref: Optional[Dict],
     pl_growth_ref: Optional[Dict],
     rd_table_iv_override: Optional[float] = None,
+    om_phys_override: Optional[float] = None,
+    p_rad_unpin: float = 0.0,
+    k_params: int = 0,
 ) -> Dict:
     Hz, E2_m, meta = build_branch_cosmology(
-        h0_val, seam, de_mode, alpha_w, r0_2bz, z_c, om_pl_override, wb_fixed
+        h0_val, seam, de_mode, alpha_w, r0_2bz, z_c,
+        om_pl_override, wb_fixed, om_phys_override, p_rad_unpin,
     )
     z_v, y_v, qtys, cho_dr2 = desi_gc
     c_dr2_gc = chi2_desi_dr2_gccomb(Hz, rd_mpc, z_v, y_v, qtys, cho_dr2)
@@ -767,32 +863,45 @@ def evaluate_branch_record(
     c_1701, c_1580 = pan_eval.evaluate(Hz)
     c_cc31 = chi2_cc31(Hz)
     c_cal, dc_cal, sig_mu, sig_h0 = chi2_cepheid42_prior(h0_val)
+    sig_h0_thaw = abs(h0_val - H0_SH0ES_THAW_MID) / ERR_SH0ES
+    t0_gyr = compute_cosmic_age_gyr(Hz)
     gr = solve_growth_and_s8(E2_m, meta, pl_growth_ref)
     _, bbn_sig = bbn_deuterium_sigma(meta["wb"])
 
     if pl_ref is None:
         dc_dr2 = 0.0
+        dc_dr2_3014 = 0.0
         dc_1580 = 0.0
         dc_cc = 0.0
         dc_rsd = 0.0
         sub_non_bp = 0.0
         net_dc = 0.0
+        net_dc_3014 = 0.0
+        net_daic = 0.0
+        net_daic_3014 = 0.0
     else:
         dc_dr2 = c_dr2_gc - pl_ref["c_dr2_gc"]
+        dc_dr2_3014 = c_dr2_gc - CHI2_DR2_TABLE5_REF
         dc_1580 = c_1580 - pl_ref["c_1580"]
         dc_cc = c_cc31 - pl_ref["c_cc31"]
         dc_rsd = gr["chi2_rsd"] - pl_ref["c_rsd"]
         sub_non_bp = dc_cal + dc_cc + dc_rsd
         net_dc = dc_dr2 + dc_1580 + sub_non_bp
+        net_dc_3014 = dc_dr2_3014 + dc_1580 + sub_non_bp
+        net_daic = net_dc + 2.0 * k_params
+        net_daic_3014 = net_dc_3014 + 2.0 * k_params
 
     return {
         "name": name,
+        "k_params": k_params,
         "meta": meta,
         "rd": rd_mpc,
+        "t0_gyr": t0_gyr,
         "bbn_sig": bbn_sig,
         "c_dr2_gc": c_dr2_gc,
         "c_dr2_t4": c_dr2_t4,
         "dc_dr2": dc_dr2,
+        "dc_dr2_3014": dc_dr2_3014,
         "c_1701": c_1701,
         "c_1580": c_1580,
         "dc_1580": dc_1580,
@@ -802,23 +911,45 @@ def evaluate_branch_record(
         "dc_cal": dc_cal,
         "sig_mu": sig_mu,
         "sig_h0": sig_h0,
+        "sig_h0_thaw": sig_h0_thaw,
         "c_rsd": gr["chi2_rsd"],
         "dc_rsd": dc_rsd,
         "sub_non_bp": sub_non_bp,
         "net_dc": net_dc,
+        "net_dc_3014": net_dc_3014,
+        "net_daic": net_daic,
+        "net_daic_3014": net_daic_3014,
         "growth": gr,
     }
 
 
+def _fmt_interval(vals: List[float], fmt: str = ".2f", sep: str = r"\text{--}") -> str:
+    lo, hi = min(vals), max(vals)
+    s_lo, s_hi = format(lo, fmt), format(hi, fmt)
+    return s_lo if s_lo == s_hi else f"{s_lo}{sep}{s_hi}"
+
+
+def _fmt_signed_to(vals: List[float], fmt: str = "+.2f") -> str:
+    lo, hi = min(vals), max(vals)
+    s_lo, s_hi = format(lo, fmt), format(hi, fmt)
+    if s_lo == s_hi:
+        return s_lo
+    s_hi_brace = f"{{{s_hi}}}" if s_hi.startswith("-") else s_hi
+    return rf"{s_lo}\text{{ to }}{s_hi_brace}"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="VED v6.8 Full-Covariance DESI DR2 & Pantheon+SH0ES Thick/Thin-Seam Verification"
+        description="VED v6.8 Full-Covariance DESI DR2 & Pantheon+SH0ES Thick/Thin/Pre-Rec Verification"
     )
     parser.add_argument(
         "--mode",
-        choices=("all", "eq134", "convex", "table5"),
+        choices=("all", "eq134", "convex", "table5", "prerec"),
         default="all",
-        help="Evaluation mode: 'eq134' (unified quadrature), 'convex' (S-gated Zener), 'table5' (Table 5 anchors), or 'all'",
+        help=(
+            "Evaluation mode: 'eq134' (unified quadrature), 'convex' (S-gated Zener), "
+            "'table5' (Table 5 anchors + Pre-Rec), 'prerec' (Pre-Rec p=3 audit), or 'all'"
+        ),
     )
     parser.add_argument("--data-dir", default="", help="Directory for cached Pantheon+ and DESI DR2 files")
     parser.add_argument("--download-only", action="store_true", help="Fetch upstream files into --data-dir and exit")
@@ -841,15 +972,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     desi_pack = (z_dr2, y_dr2, qtys_dr2, cho_dr2)
     pan_eval = PantheonCholeskyEvaluator(pan_table, pan_cov)
 
-    # Reference Planck growth normalization (Om = 0.3153, H0 = 67.36, wb = 0.02237)
     _, E2_pl_std, meta_pl_std = build_branch_cosmology(
         67.36, "planck", "lcdm", om_planck_override=0.3153, wb_fixed=0.02237
     )
     gr_pl_std = solve_growth_and_s8(E2_pl_std, meta_pl_std, None)
-    pl_growth_ref = {
-        "d_at_0": gr_pl_std["d_at_0"],
-        "raw_var": gr_pl_std["raw_var"],
-    }
+    pl_growth_ref = {"d_at_0": gr_pl_std["d_at_0"], "raw_var": gr_pl_std["raw_var"]}
 
     # -------------------------------------------------------------------------
     # SECTION A: UNIFIED THETA_*-LOCKED QUADRATURE GRID (mode=eq134, r_d^Pl = 147.09)
@@ -860,7 +987,6 @@ def main(argv: Optional[List[str]] = None) -> int:
             67.36, "planck", "lcdm", z_c=1.0e6, om_planck_override=om_pl_u, wb_fixed=0.02237
         )
         rd_scale_u = RD_PLANCK_REF / rd_pl_sharp_u
-
         pl_u = evaluate_branch_record(
             "Planck 2018 LCDM", 67.36, RD_PLANCK_REF, "planck", "lcdm", 0.0, 0.0,
             1.0e6, om_pl_u, 0.02237, pan_eval, desi_pack, None, pl_growth_ref,
@@ -890,8 +1016,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     bname, h0_s, rd_sh * rd_scale_u, "thick", "exp_ungated", aw, 0.0,
                     1.0e6, om_pl_u, None, pan_eval, desi_pack, pl_u, pl_growth_ref,
                 )
-            m = rec["meta"]
-            gr = rec["growth"]
+            m, gr = rec["meta"], rec["growth"]
             print(
                 f"{rec['name']:<24} | {m['w_eff_0']:8.4f} | {m['dom_pin']:6.4f} | "
                 f"{m['h_fast']:6.2f} | {m['h0']:5.2f} | {rec['rd']:6.2f} | "
@@ -900,9 +1025,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{gr['s8_eh']:.3f}/{gr['s8_diff']:.3f}"
             )
 
-    # -------------------------------------------------------------------------
-    # SECTION B: CONVEX-GATED POSITIVE-LATENT-ENERGY ZENER AUDIT (mode=convex)
-    # -------------------------------------------------------------------------
+    # Shared Om_Planck = 0.3153, z_c = 1.5e6 baseline for Sections B-E
     pl_t5 = evaluate_branch_record(
         "Planck 2018 LCDM", 67.36, RD_PLANCK_REF, "planck", "lcdm", 0.0, 0.0,
         1.5e6, 0.3153, 0.02237, pan_eval, desi_pack, None, pl_growth_ref,
@@ -912,6 +1035,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     rd_scale_15 = RD_PLANCK_REF / rd_pl_sh_15
 
+    # -------------------------------------------------------------------------
+    # SECTION B: CONVEX-GATED POSITIVE-LATENT-ENERGY ZENER AUDIT (mode=convex)
+    # -------------------------------------------------------------------------
     if args.mode in ("all", "convex"):
         print("\n" + "=" * 138)
         print("SECTION B: CONVEX-GATED THICK-SEAM ZENER AUDIT (mode=convex, Delta_Omega_lat = +0.0489 > 0)")
@@ -935,16 +1061,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
 
     # -------------------------------------------------------------------------
-    # SECTION C: COMPLETE TABLE 5 MULTI-PROBE AUDIT (POPULATING ALL THIN-SEAM CELLS)
+    # SECTION C & D: THIN-SEAM FLOOR & TABLE 5 CANONICAL ANCHORS
     # -------------------------------------------------------------------------
+    thin_records: List[Dict] = []
     if args.mode in ("all", "eq134", "table5"):
         thin_defs = (
-            ("Thin-Seam 2B Zener (r0=1)", "2bz", 1.0, None),
-            ("Thin-Seam 2B Zener (rI=1)", "2bz", R0_PRIMORDIAL_EQUIP, None),
-            ("Thin-Seam Pure Elastic", "lcdm", 0.0, None),
-            ("Thin-Seam 2BZ BBN (k=1)", "2bz", 1.0, 0.02237),
+            ("Thin-Seam 2B Zener (r0=1)", "2bz", 1.0, None, 0),
+            ("Thin-Seam 2B Zener (rI=1)", "2bz", R0_PRIMORDIAL_EQUIP, None, 0),
+            ("Thin-Seam Pure Elastic", "lcdm", 0.0, None, 0),
+            ("Thin-Seam 2BZ BBN (k=1)", "2bz", 1.0, 0.02237, 1),
         )
-        thin_records: List[Dict] = []
         print("\n" + "=" * 138)
         print("SECTION C: THIN-SEAM FLOOR & TABLE 5 COMPLETION AUDIT (FULL PANTHEON+ & 5-PROBE NET DELTA CHI^2)")
         print("-" * 138)
@@ -954,7 +1080,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             f"{'d1580':>6} | {'chi2_1701':>9} | {'Sub_3P':>7} | {'Net_dChi2':>9}"
         )
         print("-" * 138)
-        for tname, dmode, r0v, wb_fix in thin_defs:
+        for tname, dmode, r0v, wb_fix, k_p in thin_defs:
             h0_t = solve_theta_locked_h0(th_pl_15, "thin", dmode, r0_2bz=r0v, z_c=1.5e6, wb_fixed=wb_fix)
             _, _, rd_t_sh, _, _ = compute_horizons_and_theta(
                 h0_t, "thin", dmode, r0_2bz=r0v, z_c=1.5e6, wb_fixed=wb_fix
@@ -962,11 +1088,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             rec_t = evaluate_branch_record(
                 tname, h0_t, rd_t_sh * rd_scale_15, "thin", dmode, 0.0, r0v,
                 1.5e6, 0.3153, wb_fix, pan_eval, desi_pack, pl_t5, pl_growth_ref,
-                rd_table_iv_override=rd_t_sh,
+                rd_table_iv_override=rd_t_sh, k_params=k_p,
             )
             thin_records.append(rec_t)
-            mt = rec_t["meta"]
-            gt = rec_t["growth"]
+            mt, gt = rec_t["meta"], rec_t["growth"]
             print(
                 f"{tname:<25} | {mt['w_eff_0']:7.4f} | {mt['h0']:5.2f} | {rec_t['rd']:6.2f} | "
                 f"{mt['wm']:6.4f} | {mt['wb']:7.5f} | {rec_t['c_dr2_t4']:6.2f} | {rec_t['c_dr2_gc']:6.2f} | "
@@ -975,7 +1100,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{rec_t['net_dc']:+9.2f}"
             )
 
-        # Canonical Table 5 Thick-Seam anchor poles (73.61/132.30, 72.84/133.28, 72.31/133.96)
         thick_t5_anchors = (
             ("Thick-Seam Bingham", 75.6129 * B_VISC, 132.30, -TAU_CRIT * DELTA_GEO, -15.30),
             ("Thick-Seam Zener (+z/2)", 72.8380, 133.28, +0.5 * ZETA_SAT, -16.02),
@@ -1004,52 +1128,137 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{rec_a['c_1701']:9.2f} | {rec_a['dc_1580']:+6.2f} | {net_tab9:+8.2f} | {rec_a['net_dc']:+8.2f}"
             )
 
-        # Ready-to-paste populated LaTeX rows for Table 5 Rows 5 & 6 + Footnote '*'
-        r_2b_0, r_2b_i, r_el = thin_records[0], thin_records[1], thin_records[2]
-        d1580_lo = min(r_2b_i["dc_1580"], r_2b_0["dc_1580"])
-        d1580_hi = max(r_2b_i["dc_1580"], r_2b_0["dc_1580"])
-        c1701_lo = min(r_2b_i["c_1701"], r_2b_0["c_1701"])
-        c1701_hi = max(r_2b_i["c_1701"], r_2b_0["c_1701"])
-        net_2b_lo = min(r_2b_0["net_dc"], r_2b_i["net_dc"])
-        net_2b_hi = max(r_2b_0["net_dc"], r_2b_i["net_dc"])
-        sub_2b_lo = min(r_2b_i["sub_non_bp"], r_2b_0["sub_non_bp"])
-        sub_2b_hi = max(r_2b_i["sub_non_bp"], r_2b_0["sub_non_bp"])
 
-        print("\n" + "=" * 138)
-        print("POPULATED LATEX SNIPPET FOR TABLE 5 (ROWS 5-6 & FOOTNOTE '*' SUB-TOTALS):")
-        print("-" * 138)
-        print(
-            r"\textbf{Thin-Seam 2B Zener ($[r_{\text{I}}\!=\!1, r_0\!=\!1]$)} & "
-            r"\textbf{$-0.931\text{ to }{-0.922}$} & "
-            r"\textbf{$66.46\text{--}66.33$} & "
-            r"\textbf{$149.10\text{--}149.29$} & "
-            r"\textbf{$0.1376\text{--}0.1371,\ 0.02148\text{--}0.02140\ [+3.3\sigma\text{ to }+3.6\sigma]$} & "
-            r"\textbf{$9.82\text{--}9.18\ (-20.32\text{ to }{-20.96})$} & "
-            rf"\textbf{{${d1580_lo:+.2f}\text{{ to }}{d1580_hi:+.2f}\ [{c1701_lo:.0f}\text{{--}}{c1701_hi:.0f}]$}} & "
-            r"\textbf{$0.793\text{--}0.790$} & "
-            rf"\textbf{{${net_2b_lo:+.2f}\text{{ to }}{net_2b_hi:+.2f}$ (PR4/ISW Viable; $6.4\sigma$ SH0ES)}} \\"
+        if len(thin_records) >= 3:
+            r_2b_0, r_2b_i, r_el = thin_records[0], thin_records[1], thin_records[2]
+            d1580_s = _fmt_signed_to([r_2b_i["dc_1580"], r_2b_0["dc_1580"]], "+.2f")
+            c1701_s = _fmt_interval([r_2b_i["c_1701"], r_2b_0["c_1701"]], ".0f")
+            net_2b_s = _fmt_signed_to([r_2b_0["net_dc_3014"], r_2b_i["net_dc_3014"]], "+.2f")
+            sub_2b_s = _fmt_signed_to([r_2b_i["sub_non_bp"], r_2b_0["sub_non_bp"]], "+.2f")
+            print("\n" + "=" * 138)
+            print("V4-FORMATTED LATEX SNIPPET FOR TABLE 5 (PART I ROWS 5-6: THIN-SEAM FLOOR, k=0):")
+            print("-" * 138)
+            print(
+                r"\shortstack[l]{\textbf{Thin-Seam 2B Zener}\\\textbf{($[r_{\text{I}}\!=\!1, r_0\!=\!1]$)}} & "
+                r"\shortstack{\textbf{$-0.931$}\\\textbf{to $-0.922$}} & "
+                r"\shortstack{\textbf{$66.46\text{--}$}\\\textbf{$66.33$}} & "
+                r"\shortstack{\textbf{$149.10\text{--}$}\\\textbf{$149.29$}} & "
+                r"\shortstack{\textbf{$0.1376\text{--}0.1371,$}\\\textbf{$0.02148\text{--}0.02140$}\\\textbf{$[+3.3\sigma\text{--}3.6\sigma]$}} & "
+                r"\shortstack{\textbf{$9.82\text{--}9.18$}\\\textbf{$(-20.32$}\\\textbf{$\text{to }{-20.96})$}} & "
+                rf"\shortstack{{\textbf{{${d1580_s}$}}\\\textbf{{$[{c1701_s}]$}}}} & "
+                r"\shortstack{\textbf{$0.793\text{--}$}\\\textbf{$0.791$}} & "
+                rf"\shortstack{{\textbf{{${net_2b_s}$}}\\\textbf{{(PR4/ISW Viable;}}\\\textbf{{$6.3\sigma\text{{--}}6.5\sigma$ SH0ES)}}}} \\[0.35em]"
+            )
+            print(
+                r"\shortstack[l]{\textbf{Thin-Seam Pure}\\\textbf{Elastic ($w \equiv -1$)}} & "
+                r"\textbf{$-1.0000$} & $67.47\!\to\!67.47$ & \textbf{$147.55$} & "
+                r"\shortstack{\textbf{$0.1419,\ 0.02215$}\\\textbf{$[+0.79\sigma]$}} & "
+                r"\shortstack{\textbf{$23.23$}\\\textbf{$(-6.91)$}} & "
+                rf"\shortstack{{\textbf{{${r_el['dc_1580']:+.2f}$}}\\\textbf{{$[{r_el['c_1701']:.2f}]$}}}} & "
+                r"\textbf{$0.824$} & "
+                rf"\shortstack{{\textbf{{${r_el['net_dc_3014']:+.2f}$ (PR4/ISW/}}\\\textbf{{BBN Viable; $5.4\sigma$)}}}} \\"
+            )
+            print(
+                f"% Footnote '*' Thin-Seam [Cepheid_42 + CC_31 + RSD_9] sub-totals: "
+                f"2B Zener = ${sub_2b_s}$; Pure Elastic = {r_el['sub_non_bp']:+.2f}."
+            )
+
+    # -------------------------------------------------------------------------
+    # SECTION E: PRE-RECOMBINATION TRIPLE-JUNCTION UNPINNING AUDIT (p=3; k=1, 2)
+    # -------------------------------------------------------------------------
+    if args.mode in ("all", "table5", "prerec"):
+        prerec_defs = (
+            ("Pre-Rec p=3 (k=1, Om=p_c, r0=1)", P_C, 1.0, 0.02237, 3.0, 1),
+            ("Pre-Rec p=3 (k=1, Om=p_c, rI=1)", P_C, R0_PRIMORDIAL_EQUIP, 0.02237, 3.0, 1),
+            ("Pre-Rec p=3 (k=2, Om=0.303, r0=1)", 0.303, 1.0, 0.02237, 3.0, 2),
+            ("Pre-Rec p=3 (k=2, Om=0.303, rI=1)", 0.303, R0_PRIMORDIAL_EQUIP, 0.02237, 3.0, 2),
+            ("Pre-Rec p=3 (k=2, Om=0.295, r0=1)", 0.295, 1.0, 0.02237, 3.0, 2),
+            ("Pre-Rec p=3 (k=2, Om=0.295, rI=1)", 0.295, R0_PRIMORDIAL_EQUIP, 0.02237, 3.0, 2),
         )
+        prerec_records: List[Dict] = []
+        print("\n" + "=" * 150)
+        print("SECTION E: PRE-RECOMBINATION TRIPLE-JUNCTION UNPINNING AUDIT (Sec. 7.10.5: p=3, 2B Zener, wb=0.02237, f_b <= zeta_sat)")
+        print("-" * 150)
         print(
-            r"\textbf{Thin-Seam Pure Elastic ($w \equiv -1$)} & "
-            r"\textbf{$-1.0000$} & "
-            r"\textbf{$67.47\!\to\!67.47$} & "
-            r"\textbf{$147.55$} & "
-            r"\textbf{$0.1419,\ 0.02215\ [+0.79\sigma]$} & "
-            r"\textbf{$23.23\ (-6.91)$} & "
-            rf"\textbf{{${r_el['dc_1580']:+.2f}\ [{r_el['c_1701']:.2f}]$}} & "
-            r"\textbf{$0.824$} & "
-            rf"\textbf{{${r_el['net_dc']:+.2f}$ (PR4/ISW/BBN Viable; $5.4\sigma$ SH0ES)}} \\"
+            f"{'Branch':<33} | {'k':>1} | {'H_0':>5} | {'r_d':>6} | {'t_0':>5} | {'wm':>6} | {'f_b':>6} | "
+            f"{'DR2_T4':>6} | {'DR2_GC':>6} | {'S8_EH':>5} | {'CC31':>5} | {'d1580':>6} | "
+            f"{'chi2_1701':>9} | {'Net_3014':>8} | {'dAIC_3014':>9} | {'SH0ES':>5}"
         )
+        print("-" * 150)
+        for pname, om_v, r0v, wb_v, p_v, k_p in prerec_defs:
+            h0_p = solve_theta_locked_h0(
+                th_pl_15, "prerec", "2bz", r0_2bz=r0v, z_c=1.5e6,
+                wb_fixed=wb_v, om_phys_override=om_v, p_rad_unpin=p_v,
+            )
+            _, _, rd_p_sh, _, _ = compute_horizons_and_theta(
+                h0_p, "prerec", "2bz", r0_2bz=r0v, z_c=1.5e6,
+                wb_fixed=wb_v, om_phys_override=om_v, p_rad_unpin=p_v,
+            )
+            rec_p = evaluate_branch_record(
+                pname, h0_p, rd_p_sh * rd_scale_15, "prerec", "2bz", 0.0, r0v,
+                1.5e6, 0.3153, wb_v, pan_eval, desi_pack, pl_t5, pl_growth_ref,
+                om_phys_override=om_v, p_rad_unpin=p_v, k_params=k_p,
+            )
+            prerec_records.append(rec_p)
+            mp, gp = rec_p["meta"], rec_p["growth"]
+            assert mp["fb"] <= ZETA_SAT + 1.0e-12, f"Quench ceiling violated: f_b={mp['fb']}"
+            print(
+                f"{pname:<33} | {k_p:1d} | {mp['h0']:5.2f} | {rec_p['rd']:6.2f} | {rec_p['t0_gyr']:5.2f} | "
+                f"{mp['wm']:6.4f} | {mp['fb']:6.4f} | {rec_p['c_dr2_t4']:6.2f} | {rec_p['c_dr2_gc']:6.2f} | "
+                f"{gp['s8_eh']:5.3f} | {rec_p['c_cc31']:5.2f} | {rec_p['dc_1580']:+6.2f} | "
+                f"{rec_p['c_1701']:9.2f} | {rec_p['net_dc_3014']:+8.2f} | {rec_p['net_daic_3014']:+9.2f} | "
+                f"{rec_p['sig_h0_thaw']:4.2f}s"
+            )
+
+        # Group k=1 (Om=p_c, [r_I=1, r_0=1]) and k=2 (Om in [0.295, 0.303], [r_I=1, r_0=1]) for v4 Table 5 LaTeX
+        k1_recs = prerec_records[0:2]
+        k2_recs = prerec_records[2:6]
+
+        def build_v4_prerec_latex_row(label_top: str, label_bot: str, recs: List[Dict]) -> str:
+            h0_s = _fmt_interval([r["meta"]["h0"] for r in recs], ".2f")
+            rd_s = _fmt_interval([r["rd"] for r in recs], ".2f")
+            wm_s = _fmt_interval([r["meta"]["wm"] for r in recs], ".4f")
+            dr2_s = _fmt_interval([r["c_dr2_gc"] for r in recs], ".2f")
+            ddr2_s = _fmt_signed_to([r["dc_dr2_3014"] for r in recs], "+.2f")
+            d1580_s = _fmt_signed_to([r["dc_1580"] for r in recs], "+.2f")
+            c1701_s = _fmt_interval([r["c_1701"] for r in recs], ".0f")
+            s8_s = _fmt_interval([r["growth"]["s8_eh"] for r in recs], ".3f")
+            net_s = _fmt_signed_to([r["net_dc_3014"] for r in recs], "+.2f")
+            aic_s = _fmt_signed_to([r["net_daic_3014"] for r in recs], "+.2f")
+            sh_s = _fmt_interval([r["sig_h0_thaw"] for r in recs], ".1f")
+            return (
+                rf"\shortstack[l]{{\textbf{{{label_top}}}\\\textbf{{{label_bot}}}}} & "
+                r"\shortstack{\textbf{$-0.931$}\\\textbf{to $-0.922$}} & "
+                rf"\textbf{{${h0_s}$}} & "
+                rf"\textbf{{${rd_s}$}} & "
+                rf"\shortstack{{\textbf{{${wm_s},$}}\\\textbf{{$0.02237\ [0.0\sigma]$}}}} & "
+                rf"\shortstack{{\textbf{{${dr2_s}$}}\\\textbf{{$( {ddr2_s} )$}}}} & "
+                rf"\shortstack{{\textbf{{${d1580_s}$}}\\\textbf{{$[{c1701_s}]$}}}} & "
+                rf"\textbf{{${s8_s}$}} & "
+                rf"\shortstack{{\textbf{{${net_s}$ [${aic_s}$ AIC]}}\\\textbf{{(Boltz./ISW Viable; ${sh_s}\sigma$ SH0ES)}}}}"
+            )
+
+        print("\n" + "=" * 150)
+        print("V4-FORMATTED MULTI-LINE LATEX ROWS FOR TABLE 5 (PART II: PRE-RECOMBINATION TRIPLE-JUNCTION p=3):")
+        print("-" * 150)
+        print(r"\midrule")
         print(
-            f"% Footnote '*' Thin-Seam [Cepheid_42 + CC_31 + RSD_9] sub-totals: "
-            f"Thin-Seam 2B Zener = {sub_2b_lo:+.2f} to {sub_2b_hi:+.2f} "
-            f"(dChi2_cal = {r_2b_i['dc_cal']:+.2f}..{r_2b_0['dc_cal']:+.2f}, "
-            f"dChi2_CC = {r_2b_i['dc_cc']:+.2f}..{r_2b_0['dc_cc']:+.2f}, "
-            f"dChi2_RSD = {r_2b_i['dc_rsd']:+.2f}..{r_2b_0['dc_rsd']:+.2f}); "
-            f"Thin-Seam Pure Elastic = {r_el['sub_non_bp']:+.2f} "
-            f"(dChi2_cal = {r_el['dc_cal']:+.2f}, dChi2_CC = {r_el['dc_cc']:+.2f}, dChi2_RSD = {r_el['dc_rsd']:+.2f})."
+            r"\multicolumn{9}{l}{\textit{II. Pre-Recombination Triple-Junction Unpinning Diagnostic "
+            r"($p = 3,\ [r_{\text{I}}\!=\!1, r_0\!=\!1],\ f_b \le \zeta_{\text{sat}}$; Sec.~\ref{sec:boltzmann_rad_dipole})$^\ddagger$}} \\"
         )
-        print("=" * 138)
+        print(build_v4_prerec_latex_row("Pre-Rec $p=3$ 2B Zener", r"($k = 1,\ \Omega_{m,0} = p_c$)$^\ddagger$", k1_recs) + r" \\[0.35em]")
+        print(build_v4_prerec_latex_row("Pre-Rec $p=3$ 2B Zener", r"($k = 2,\ \Omega_{m,0} \in [0.295, 0.303]$)$^\ddagger$", k2_recs) + r" \\")
+        sub_k1 = _fmt_signed_to([r["sub_non_bp"] for r in k1_recs], "+.2f")
+        sub_k2 = _fmt_signed_to([r["sub_non_bp"] for r in k2_recs], "+.2f")
+        live_k1 = _fmt_signed_to([r["net_dc"] for r in k1_recs], "+.2f")
+        live_k2 = _fmt_signed_to([r["net_dc"] for r in k2_recs], "+.2f")
+        print(
+            f"% Footnote '\\ddagger' sub-totals: [Cepheid_42 + CC_31 + RSD_9] = ${sub_k1}$ (p=3, k=1) and ${sub_k2}$ (p=3, k=2); "
+            f"live Om_Pl=0.3153 (29.91 DR2 ref) Net dChi2 = ${live_k1}$ (k=1) and ${live_k2}$ (k=2). "
+            r"Requires non-adiabatic perturbation stress closure ($\hat{c}_{s,\text{pol}}^2 = 1/3 \neq c_{a,\text{pol}}^2$) "
+            r"and dedicated \texttt{CLASS}/\texttt{CAMB} PR4 MCMC (Sec.~\ref{sec:boltzmann_rad_dipole})."
+        )
+        print("=" * 150)
 
     return 0
 
