@@ -212,16 +212,17 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         r"(0\.96|1\.3[01]|3\.30|3\.71|2\.52|1\.86|2\.68)",
         ("Figure_ISW_Convolved_Observational.pdf",),
     ),
-    AuditSpec(
+   AuditSpec(
         17, "3. Consistency & Safety Checks",
-        "generate_Figure3b_validate_shape.py", "Sec. 8.3.5 (Eq. 113), Fig. 3 Bot, Tabs. 8-9",
-        "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580)",
-        r"(\+1\.34|1388\.66|\+2\.25)",
+        "generate_Figure3b_validate_shape.py", "Secs. 7.10.4 & 8.3.5 (Eq. 113), Fig. 3 Bot, Tabs. 5, 8-9",
+        "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580, k=0 Dual-Seam bracket)",
+        r"1388\.66",
         ("Figure3b_Pantheon_Shape.png",),
         required_patterns=(
-            r"1388\.66",
             r"\+2\.25",
             r"\+1\.34",
+            r"1386\.02.*-1\.29",
+            r"1386\.16.*-1\.15",
         ),
     ),
     AuditSpec(
@@ -266,11 +267,19 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
 
     # 5. Global Statistical Verdict — 3 Scripts
-    AuditSpec(
+   AuditSpec(
         24, "5. Global Statistical Verdict",
         "validate_global_stats.py", "Sec. 9.11, Table 9",
-        "Live non-overlapping multi-probe Delta chi^2 budget (k=0)",
-        r"(\+13\.7[38]|\+46\.6[23]|\+42\.45|-27\.33)", (),
+        "Live non-overlapping Dual-Seam multi-probe Delta chi^2 budget (k=0)",
+        r"THICK-SEAM CEILING NET.*?\+13\.7[38]",
+        (),
+        required_patterns=(
+            r"-27\.33",
+            r"-0\.75",
+            r"\+60\.59",
+            r"\+12\.78",
+            r"THIN-SEAM 2B ZENER NET.*?-12\.1\d\s+to\s+-10\.8\d",
+        ),
     ),
     AuditSpec(
         25, "5. Global Statistical Verdict",
