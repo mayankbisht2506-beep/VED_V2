@@ -1,20 +1,41 @@
+#!/usr/bin/env python3
 # Uncomment the line below if running in Google Colab / Jupyter
 # !pip install -q scipy numpy matplotlib requests
 
+"""
+Vacuum Elastodynamics (v6.8.2) — Pantheon+ Test III Hubble-Flow Shape Audit
+Generates Figure 3 Bottom ('Figure3b_Pantheon_Shape.png', 'Figure3b_Pantheon_Shape.pdf',
+and 'Figure3b_Pantheon_Shape_Test_Covariant.png') for Sections 7.10.4 & 8.3.5,
+Tables 5, 8 & 9.
+
+Evaluates M_B-marginalized non-calibrator Hubble-flow shape consistency (N = 1580,
+z_HD > 0.01 & IS_CALIBRATOR == 0; parenthetical N = 1590 check) across the full
+Tier II k = 0 Dual-Seam Cosmological Homogenization Bracket:
+  - PR4/DR2/ISW-Viable Hashin-Shtrikman Thin-Seam Floor (chi_g = 0, dOm_pin = 0,
+    Om_m,0 = p_c = 0.3116): Two-Branch Zener thawing [r_I = 1, r_0 = 1]
+    (Delta chi^2_1580 = -1.30 to -1.16 vs. Planck; outperforming floated-Om LCDM)
+    and Pure Elastic w = -1 (Delta chi^2_1580 = +0.44).
+  - Static Thick-Seam Upper-Bound Ceiling (G_early = 1.2165 G_0, dOm = 0.0523,
+    Om_m,0^eff = 0.3226): Bingham creep (chi^2_1580 = 1388.66, Delta chi^2_Planck = +1.34,
+    Delta chi^2_opt = +2.25, Delta AIC_opt = +0.25).
+"""
+
 from pathlib import Path
+import os
 import requests
 import numpy as np
 import matplotlib
 import matplotlib.pyplot as plt
+from scipy.integrate import quad
 from scipy.linalg import cho_factor, cho_solve
 from scipy.optimize import minimize_scalar
 
 # ==========================================
 # 1. SETUP, CACHE DISCOVERY & DATA DOWNLOAD
 # ==========================================
-print("--- RUNNING PANTHEON+ SHAPE CONSISTENCY TEST (TEST III, Sec. 8.3.5) ---")
-print("Objective: Verify Marginalized Hubble-Flow Expansion Shape (Eq. 113, Tables 8 & 9)")
-print("Engine: Direct-Sum Single-Metric Static Thick-Seam Trajectory (Eqs. 110-112, Width = 0.082)")
+print("--- RUNNING PANTHEON+ SHAPE CONSISTENCY TEST (TEST III, Secs. 7.10.4 & 8.3.5) ---")
+print("Objective: Verify Marginalized Hubble-Flow Expansion Shape (Eq. 113, Tables 5, 8 & 9)")
+print("Engine: Direct-Sum Single-Metric Dual-Seam k=0 Bracket (Thick-Seam Ceil. & Thin-Seam 2B Zener Floor)")
 
 DATA_URL = (
     "https://raw.githubusercontent.com/PantheonPlusSH0ES/DataRelease/main/"
@@ -30,9 +51,16 @@ COV_NPY_FILE = "Pantheon+SH0ES_STAT+SYS.cov.npy"
 
 
 def resolve_or_download(url, filename):
-    """Search working directory, ./data/, and ../data/ before downloading from GitHub."""
+    """Search working directory, ./data/, script_dir/data/, and ../data/ before downloading."""
     script_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
-    search_dirs = (Path.cwd(), Path.cwd() / "data", script_dir, script_dir / "data", script_dir.parent / "data")
+    search_dirs = (
+        Path.cwd(),
+        Path.cwd() / "data",
+        script_dir,
+        script_dir / "data",
+        script_dir.parent,
+        script_dir.parent / "data",
+    )
     for base in search_dirs:
         candidate = base / filename
         if candidate.is_file():
@@ -40,12 +68,14 @@ def resolve_or_download(url, filename):
             return candidate
 
     target = (Path.cwd() / "data" / filename) if (Path.cwd() / "data").is_dir() else (Path.cwd() / filename)
+    tmp_target = target.with_name(f"{filename}.part")
     print(f"Downloading {filename} -> '{target}'...")
     with requests.get(url, stream=True, timeout=120) as r:
         r.raise_for_status()
-        with open(target, "wb") as f:
+        with open(tmp_target, "wb") as f:
             for chunk in r.iter_content(chunk_size=65536):
                 f.write(chunk)
+    os.replace(tmp_target, target)
     print("Download complete.")
     return target
 
@@ -73,7 +103,14 @@ def load_pantheon_dat(dat_path):
 def load_pantheon_covariance(n_full):
     """Load 1701x1701 STAT+SYS covariance from fast .cov.npy cache if present, else parse .cov."""
     script_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
-    search_dirs = (Path.cwd(), Path.cwd() / "data", script_dir, script_dir / "data", script_dir.parent / "data")
+    search_dirs = (
+        Path.cwd(),
+        Path.cwd() / "data",
+        script_dir,
+        script_dir / "data",
+        script_dir.parent,
+        script_dir.parent / "data",
+    )
     for base in search_dirs:
         npy_cand = base / COV_NPY_FILE
         if npy_cand.is_file():
@@ -105,7 +142,7 @@ n_full = len(data_table["zHD"])
 cov_full = load_pantheon_covariance(n_full)
 
 # ==========================================
-# 2. DIRECT-SUM SINGLE-METRIC ENGINE (EQS. 110-112)
+# 2. DUAL-SEAM DIRECT-SUM SINGLE-METRIC ENGINE (SECS. 3.2.2, 7.10.4 & 8.3.1)
 # ==========================================
 C_LIGHT = 299792.458
 Z_TRANS = 0.641                     # Simple Cubic percolation redshift (Eq. 14)
@@ -117,13 +154,13 @@ OMEGA_R_PHYS = 4.1837e-5            # Physical photon + neutrino radiation densi
 H0_PLANCK = 67.36
 OM_PLANCK = 0.3153
 
-# Zero-Late-Time-Parameter VED Static Thick-Seam Constants (k = 0)
+# Zero-Late-Time-Parameter VED Constants (k = 0)
 ALPHA_IR_INV = 137.035999                  # Frozen Thomson RG endpoint (Eq. 43)
-OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation (Eqs. 66, 68)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation p_c (Eqs. 66, 68)
 TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eqs. 4, 50)
 SAFETY_MARGIN = 1.0 - 2.0 / ALPHA_IR_INV   # Pair-polarization factor 1 - 2*alpha_IR (Eq. 51)
 ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568321 (Eq. 51)
-DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522774 (Eq. 81)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522774 (Eq. 81, Static Thick-Seam; 0 on Thin-Seam)
 B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735105 (Eq. 83)
 
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
@@ -132,17 +169,31 @@ DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 75)
 G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 76)
 CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
 
-H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Epoch I ceiling (Eq. 78)
+H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Thick-Seam ceiling (Eq. 78)
 H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 84)
 OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 80)
 OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 82)
+
+# Thin-Seam Floor theta_*-locked poles (Table 5, Sec. 7.10.4: chi_g = 0, dOm_pin = 0, Om_m,0 = p_c)
+H0_THIN_2BZ_R0 = 66.33                     # Two-Branch Zener observer-epoch equipartition (r_0 = 1)
+H0_THIN_2BZ_RI = 66.46                     # Two-Branch Zener primordial equipartition (r_I = 1)
+H0_THIN_ELASTIC = 67.47                    # Pure Elastic w = -1 limit (r_0 = 0)
 
 
 def safe_sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
 
 
-# Inline '*' placement prevents Markdown editors from converting leading '* ' into '- '
+# Exact asymptotic percolation integral I(infty) and fine 20,000-point redshift grid.
+# Keep '*' inline rather than at the start of continuation lines to avoid Markdown '* ' -> '- ' edits.
+I_ASYMP_INF, _ = quad(
+    lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z),
+    0.0,
+    np.inf,
+    epsrel=1.0e-12,
+)
+R0_PRIMORDIAL_EQUIP = float(np.exp(-3.0 * ZETA_SAT * I_ASYMP_INF))  # r_0 = 0.7937 for r_I = 1
+
 Z_ASYMP = np.linspace(0.0, 2000.0, 100000)
 S_ASYMP = safe_sigmoid((Z_TRANS - Z_ASYMP) / WIDTH)
 _CREEP_ASYMP = np.concatenate([
@@ -158,6 +209,10 @@ Z_MAX_ALL = float(np.max(data_table["zHD"])) * 1.02
 Z_GRID = np.linspace(0.0, Z_MAX_ALL, 20000)
 DZ_GRID = np.diff(Z_GRID)
 S_GRID = safe_sigmoid((Z_TRANS - Z_GRID) / WIDTH)
+I_GRID = np.concatenate([
+    [0.0],
+    np.cumsum(0.5 * (S_GRID[:-1] / (1.0 + Z_GRID[:-1]) + S_GRID[1:] / (1.0 + Z_GRID[1:])) * DZ_GRID),
+])
 CHI_G_GRID = (DELTA_EFF * (1.0 - S_GRID)) / (1.0 - DELTA_EFF * (1.0 - S_GRID))
 CUBED_GRID = (1.0 + Z_GRID) ** 3
 QUART_GRID = (1.0 + Z_GRID) ** 4
@@ -182,9 +237,9 @@ def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
     or_0 = OMEGA_R_PHYS / (hl ** 2)
     or_zc = or_0 * ((1.0 + Z_C) ** 4)
     x_0 = (OM_PHYS_THEORY + or_0) / or_zc
-    g_pol_0 = 1.0 + CHI_G_0 / np.sqrt(1.0 + (x_0 ** 2))
+    g_pol_0 = 1.0 + CHI_G_0 / np.hypot(1.0, x_0)
     x_grid = (OM_PHYS_THEORY * CUBED_GRID + or_0 * QUART_GRID) / or_zc
-    gp_grid = 1.0 + CHI_G_GRID / np.sqrt(1.0 + (x_grid ** 2))
+    gp_grid = 1.0 + CHI_G_GRID / np.hypot(1.0, x_grid)
 
     c_i = (1.0 - OM_EPOCH_I) / (1.0 - DELTA_OMEGA) - G_EARLY * or_0
     om_de_0 = (
@@ -205,8 +260,26 @@ def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
     return 5.0 * np.log10(np.maximum(dl_mpc, 1.0e-10)) + 25.0
 
 
+def get_mu_ved_thin_seam(z_hd_arr, z_hel_arr, r0_2bz=1.0, h0_thin=H0_THIN_2BZ_R0):
+    """
+    Zero-parameter Hashin-Shtrikman Thin-Seam Floor distance modulus (Secs. 3.2.2 & 7.10.4, Table 5).
+    Enforces chi_g = 0, Delta_Omega_pin = 0, Om_m,0 = p_c = 0.311608, and covariantly conserved
+    Two-Branch Zener thawing f_DE^2B(z) = (1 + r_0 * exp[3 * zeta_sat * I(z)]) / (1 + r_0)
+    (reducing at r_0 = 0 directly to the Thin-Seam Pure Elastic w = -1 limit).
+    """
+    or_0 = OMEGA_R_PHYS / ((h0_thin / 100.0) ** 2)
+    om_de_0 = 1.0 - OM_EPOCH_I - or_0
+    f_de_2b = (1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * I_GRID)) / (1.0 + r0_2bz)
+    e2_grid = OM_EPOCH_I * CUBED_GRID + or_0 * QUART_GRID + om_de_0 * f_de_2b
+    h_grid = h0_thin * np.sqrt(np.maximum(e2_grid, 1.0e-12))
+    inv_h = C_LIGHT / h_grid
+    chi_grid = np.concatenate([[0.0], np.cumsum(0.5 * (inv_h[:-1] + inv_h[1:]) * DZ_GRID)])
+    dl_mpc = (1.0 + z_hel_arr) * np.interp(z_hd_arr, Z_GRID, chi_grid)
+    return 5.0 * np.log10(np.maximum(dl_mpc, 1.0e-10)) + 25.0
+
+
 # ==========================================
-# 3. EXACT ANALYTIC M_B-MARGINALIZED SHAPE AUDIT (SEC. 8.3.5, EQ. 113)
+# 3. EXACT ANALYTIC M_B-MARGINALIZED SHAPE AUDIT (SECS. 7.10.4 & 8.3.5, EQ. 113)
 # ==========================================
 def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True):
     idx = np.where(mask_bool)[0]
@@ -234,7 +307,7 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
         chi2_marg = chi2_unmarg - (proj ** 2) / a_norm
         return chi2_marg, best_shift
 
-    # 1. Fixed Planck 2018 LCDM (Om = 0.3153, Tables 8 & 9 baseline)
+    # 1. Fixed Planck 2018 LCDM (Om = 0.3153, Tables 5, 8 & 9 baseline)
     mu_pl = get_mu_lcdm(z_hd_sub, z_hel_sub, OM_PLANCK, H0_PLANCK)
     chi2_pl, shift_pl = analytic_marg_chi2(mu_pl)
 
@@ -249,7 +322,7 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
     mu_opt = get_mu_lcdm(z_hd_sub, z_hel_sub, om_lcdm_opt, H0_PLANCK)
     chi2_opt, shift_opt = analytic_marg_chi2(mu_opt)
 
-    # 3. Zero-Parameter VED Direct-Sum Static Thick-Seam Benchmark (k_shape = 0: 75.61 -> 73.61, Om_eff = 0.3226)
+    # 3. Zero-Parameter VED Static Thick-Seam Ceiling (k_shape = 0: 75.61 -> 73.61, Om_eff = 0.3226)
     mu_ved = get_mu_ved_direct_sum(z_hd_sub, z_hel_sub, H_LOCAL_EXACT)
     chi2_ved, shift_ved = analytic_marg_chi2(mu_ved)
 
@@ -257,18 +330,48 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
     daic_vs_opt = dchi2_vs_opt - 2.0  # VED has k_shape = 0 vs. k_shape = 1 for floated-Om LCDM
     dchi2_vs_pl = chi2_ved - chi2_pl
 
+    # 4. Zero-Parameter VED Thin-Seam Floor (k_shape = 0: 2B Zener [r_I=1, r_0=1] & Pure Elastic w=-1)
+    mu_2bz_ri = get_mu_ved_thin_seam(z_hd_sub, z_hel_sub, R0_PRIMORDIAL_EQUIP, H0_THIN_2BZ_RI)
+    chi2_2bz_ri, shift_2bz_ri = analytic_marg_chi2(mu_2bz_ri)
+    dchi2_2bz_ri_pl = chi2_2bz_ri - chi2_pl
+    dchi2_2bz_ri_opt = chi2_2bz_ri - chi2_opt
+
+    mu_2bz_r0 = get_mu_ved_thin_seam(z_hd_sub, z_hel_sub, 1.0, H0_THIN_2BZ_R0)
+    chi2_2bz_r0, shift_2bz_r0 = analytic_marg_chi2(mu_2bz_r0)
+    dchi2_2bz_r0_pl = chi2_2bz_r0 - chi2_pl
+    dchi2_2bz_r0_opt = chi2_2bz_r0 - chi2_opt
+
+    mu_thin_el = get_mu_ved_thin_seam(z_hd_sub, z_hel_sub, 0.0, H0_THIN_ELASTIC)
+    chi2_thin_el, shift_thin_el = analytic_marg_chi2(mu_thin_el)
+    dchi2_thin_el_pl = chi2_thin_el - chi2_pl
+
     print(f"\n=== {label_str} (N = {n_sub}) ===")
     if is_primary_1580:
-        print(f"Planck LCDM (Om = {OM_PLANCK:.4f} fixed) Marg. Chi2:    {chi2_pl:.2f} (Paper N=1580: 1387.31)")
-        print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2: {chi2_opt:.2f} (Paper N=1580: 0.3324 / 1386.41)")
-        print(f"VED Direct-Sum (k = 0, Om_eff = {OM_EFF_THEORY:.4f}) Chi2:  {chi2_ved:.2f} (Paper N=1580: 1388.66)")
-        print(f"-> Delta Chi2 vs. Best-Fit LCDM (Eq. 113 / Tab 8): {dchi2_vs_opt:+.2f} (Delta AIC_opt = {daic_vs_opt:+.2f}; Paper: +2.25 / +0.25)")
-        print(f"-> Delta Chi2 vs. Fixed Planck  (Eq. 113 / Tabs 8-9): {dchi2_vs_pl:+.2f} (Paper: +1.34 for N=1580)")
+        print(f"Planck LCDM (Om = {OM_PLANCK:.4f} fixed) Marg. Chi2:        {chi2_pl:.2f} (Paper N=1580: 1387.31)")
+        print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2:     {chi2_opt:.2f} (Paper N=1580: 0.3324 / 1386.41)")
+        print(f"VED Static Thick-Seam (k = 0, Om_eff = {OM_EFF_THEORY:.4f}) Chi2:  {chi2_ved:.2f} (Paper N=1580: 1388.66)")
+        print(f"-> Thick-Seam Delta Chi2 vs. Best-Fit LCDM (Eq. 113 / Tab 8): {dchi2_vs_opt:+.2f} (Delta AIC_opt = {daic_vs_opt:+.2f}; Paper: +2.25 / +0.25)")
+        print(f"-> Thick-Seam Delta Chi2 vs. Fixed Planck  (Eq. 113 / Tabs 8-9): {dchi2_vs_pl:+.2f} (Paper: +1.34 for N=1580)")
+        print(
+            f"VED Thin-Seam 2B Zener (k = 0, r_I = 1, w0 = -0.9306) Chi2: {chi2_2bz_ri:.2f} "
+            f"(Delta Chi2_Planck = {dchi2_2bz_ri_pl:+.2f}, vs. Best-Fit = {dchi2_2bz_ri_opt:+.2f}, Delta AIC_opt = {dchi2_2bz_ri_opt - 2.0:+.2f}; Paper Tab 5: -1.30)"
+        )
+        print(
+            f"VED Thin-Seam 2B Zener (k = 0, r_0 = 1, w0 = -0.9216) Chi2: {chi2_2bz_r0:.2f} "
+            f"(Delta Chi2_Planck = {dchi2_2bz_r0_pl:+.2f}, vs. Best-Fit = {dchi2_2bz_r0_opt:+.2f}, Delta AIC_opt = {dchi2_2bz_r0_opt - 2.0:+.2f}; Paper Tab 5: -1.16)"
+        )
+        print(
+            f"VED Thin-Seam Pure Elastic (k = 0, w = -1, Om_m = 0.3116) Chi2: {chi2_thin_el:.2f} "
+            f"(Delta Chi2_Planck = {dchi2_thin_el_pl:+.2f}; Paper Tab 5: +0.44)"
+        )
     else:
-        print(f"Planck LCDM (Om = {OM_PLANCK:.4f} fixed) Marg. Chi2:    {chi2_pl:.2f}")
-        print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2: {chi2_opt:.2f}")
-        print(f"VED Direct-Sum (k = 0, Om_eff = {OM_EFF_THEORY:.4f}) Chi2:  {chi2_ved:.2f}")
-        print(f"-> Parenthetical Inclusive Check (Eq. 113, N=1590): Delta Chi2 vs. Planck = {dchi2_vs_pl:+.2f} (Paper: +1.41); vs. Best-Fit = {dchi2_vs_opt:+.2f}")
+        print(f"Planck LCDM (Om = {OM_PLANCK:.4f} fixed) Marg. Chi2:        {chi2_pl:.2f}")
+        print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2:     {chi2_opt:.2f}")
+        print(f"VED Static Thick-Seam (k = 0, Om_eff = {OM_EFF_THEORY:.4f}) Chi2:  {chi2_ved:.2f}")
+        print(
+            f"-> Parenthetical Inclusive Check (Eq. 113, N=1590): Thick-Seam Delta Chi2 vs. Planck = {dchi2_vs_pl:+.2f} "
+            f"(Paper: +1.41); Thin-Seam 2B Zener [r_I=1, r_0=1] = [{dchi2_2bz_ri_pl:+.2f}, {dchi2_2bz_r0_pl:+.2f}]"
+        )
 
     return {
         "z_hd": z_hd_sub,
@@ -284,6 +387,12 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
         "dchi2_vs_opt": dchi2_vs_opt,
         "daic_vs_opt": daic_vs_opt,
         "dchi2_vs_pl": dchi2_vs_pl,
+        "shift_2bz_ri": shift_2bz_ri,
+        "shift_2bz_r0": shift_2bz_r0,
+        "dchi2_2bz_ri_pl": dchi2_2bz_ri_pl,
+        "dchi2_2bz_r0_pl": dchi2_2bz_r0_pl,
+        "shift_thin_el": shift_thin_el,
+        "dchi2_thin_el_pl": dchi2_thin_el_pl,
     }
 
 
@@ -305,60 +414,94 @@ res_1590 = run_shape_audit(
     is_primary_1580=False,
 )
 
-# Check exact curve amplitude across [0.01, 2.26]
+# Check exact curve amplitudes across [0.01, 2.26]
 z_dense = np.linspace(0.01, float(np.max(res_1580["z_hd"])), 600)
 mu_v_dense = get_mu_ved_direct_sum(z_dense, z_dense, H_LOCAL_EXACT)
 mu_pl_dense = get_mu_lcdm(z_dense, z_dense, OM_PLANCK, H0_PLANCK)
 mu_opt_dense = get_mu_lcdm(z_dense, z_dense, res_1580["om_opt"], H0_PLANCK)
+mu_2bz_ri_dense = get_mu_ved_thin_seam(z_dense, z_dense, R0_PRIMORDIAL_EQUIP, H0_THIN_2BZ_RI)
+mu_2bz_r0_dense = get_mu_ved_thin_seam(z_dense, z_dense, 1.0, H0_THIN_2BZ_R0)
 
 diff_pl_dense = (mu_v_dense + res_1580["shift_ved"]) - (mu_pl_dense + res_1580["shift_pl"])
 diff_opt_dense = (mu_v_dense + res_1580["shift_ved"]) - (mu_opt_dense + res_1580["shift_opt"])
+diff_2bz_ri_pl_dense = (mu_2bz_ri_dense + res_1580["shift_2bz_ri"]) - (mu_pl_dense + res_1580["shift_pl"])
+diff_2bz_r0_pl_dense = (mu_2bz_r0_dense + res_1580["shift_2bz_r0"]) - (mu_pl_dense + res_1580["shift_pl"])
+
 centered_pl_halfspan = 0.5 * float(np.ptp(diff_pl_dense))
+max_2bz_abs = max(float(np.max(np.abs(diff_2bz_ri_pl_dense))), float(np.max(np.abs(diff_2bz_r0_pl_dense))))
 print(
-    f"\nDirect-Sum Shape Span across [0.01, {z_dense[-1]:.2f}]: "
-    f"vs. Planck max |diff| = {np.max(np.abs(diff_pl_dense)):.4f} mag "
-    f"(peak-to-peak {np.ptp(diff_pl_dense):.4f} mag, centered +/-{centered_pl_halfspan:.3f} mag; Paper: <=0.027 / 0.030 / +-0.016); "
-    f"vs. Best-Fit LCDM max |diff| = {np.max(np.abs(diff_opt_dense)):.4f} mag (Paper: <=0.010)"
+    f"\nDirect-Sum Shape Span across [0.01, {z_dense[-1]:.2f}]:\n"
+    f"  Static Thick-Seam vs. Planck max |diff| = {np.max(np.abs(diff_pl_dense)):.4f} mag "
+    f"(peak-to-peak {np.ptp(diff_pl_dense):.4f} mag, centered +/-{centered_pl_halfspan:.3f} mag; Paper: <=0.027 / 0.030 / +-0.016);\n"
+    f"  Static Thick-Seam vs. Best-Fit LCDM max |diff| = {np.max(np.abs(diff_opt_dense)):.4f} mag (Paper: <=0.010);\n"
+    f"  Thin-Seam 2B Zener [r_I=1, r_0=1] vs. Planck max |diff| = {max_2bz_abs:.4f} mag "
+    f"(peak-to-peak {np.ptp(diff_2bz_ri_pl_dense):.4f}-{np.ptp(diff_2bz_r0_pl_dense):.4f} mag)"
 )
 
 # ==========================================
-# 4. PUBLICATION PLOT (SAVED TO EXACT FIGURE 3 BOTTOM FILENAME)
+# 4. PUBLICATION PLOT (DUAL-SEAM k=0 BRACKET ON FIGURE 3 BOTTOM)
 # ==========================================
-fig = plt.figure(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(10, 6))
 resid_data_pl = res_1580["y_obs"] - (res_1580["mu_pl"] + res_1580["shift_pl"])
-plt.errorbar(
+ax.errorbar(
     res_1580["z_hd"], resid_data_pl, yerr=res_1580["err_diag"],
     fmt="o", color="lightgrey", alpha=0.3, markersize=3.5,
     label=rf"Pantheon+ Hubble-Flow Residuals ($N = {len(res_1580['z_hd'])}$, $M_B$ Marginalized)",
 )
 
-plt.plot(
-    z_dense, diff_pl_dense, "r-", linewidth=3.0,
-    label=rf"Direct-Sum VED ($k=0$ Static Ceil.) $-$ Planck $\Lambda$CDM ($\Delta\chi^2 = {res_1580['dchi2_vs_pl']:+.2f}$, $|\Delta\mu| \leq {np.max(np.abs(diff_pl_dense)):.3f}$ mag)",
+d_2bz_lo = min(res_1580["dchi2_2bz_ri_pl"], res_1580["dchi2_2bz_r0_pl"])
+d_2bz_hi = max(res_1580["dchi2_2bz_ri_pl"], res_1580["dchi2_2bz_r0_pl"])
+ax.fill_between(
+    z_dense, diff_2bz_ri_pl_dense, diff_2bz_r0_pl_dense,
+    color="forestgreen", alpha=0.18,
 )
-plt.plot(
-    z_dense, diff_opt_dense, "navy", linestyle="--", linewidth=2.2,
-    label=rf"Direct-Sum VED $-$ Best-Fit $\Lambda$CDM ($\Omega_m={res_1580['om_opt']:.3f}$, $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$, $\Delta\mathrm{{AIC}} = {res_1580['daic_vs_opt']:+.2f}$)",
+ax.plot(
+    z_dense, diff_2bz_r0_pl_dense, color="forestgreen", linestyle="-.", linewidth=2.7,
+    label=(
+        rf"Thin-Seam 2B Zener Floor ($k=0$, $[r_{{\mathrm{{I}}}}=1, r_0=1]$) $-$ Planck $\Lambda$CDM "
+        rf"($\Delta\chi^2 = {d_2bz_lo:+.2f}$ to ${d_2bz_hi:+.2f}$, $|\Delta\mu| \leq {max_2bz_abs:.3f}$ mag)"
+    ),
 )
 
-plt.axhline(0.0, color="k", linestyle=":")
-plt.title(
-    r"Pantheon+ Test III: Marginalized Hubble-Flow Shape Consistency ($z_{\mathrm{HD}} > 0.01$, Static Thick-Seam)"
+ax.plot(
+    z_dense, diff_pl_dense, "r-", linewidth=2.8,
+    label=(
+        rf"Static Thick-Seam VED ($k=0$ Ceil.) $-$ Planck $\Lambda$CDM "
+        rf"($\Delta\chi^2 = {res_1580['dchi2_vs_pl']:+.2f}$, $|\Delta\mu| \leq {np.max(np.abs(diff_pl_dense)):.3f}$ mag)"
+    ),
+)
+ax.plot(
+    z_dense, diff_opt_dense, "navy", linestyle="--", linewidth=2.1,
+    label=(
+        rf"Static Thick-Seam VED $-$ Best-Fit $\Lambda$CDM "
+        rf"($\Omega_m={res_1580['om_opt']:.3f}$, $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$, "
+        rf"$\Delta\mathrm{{AIC}} = {res_1580['daic_vs_opt']:+.2f}$)"
+    ),
+)
+
+ax.axhline(0.0, color="k", linestyle=":")
+ax.set_title(
+    r"Pantheon+ Test III: Marginalized Hubble-Flow Shape Consistency ($z_{\mathrm{HD}} > 0.01$, $k = 0$ Dual-Seam Bracket)"
     + "\n"
-    + rf"$\Delta\chi^2_{{\mathrm{{Planck}}}} = {res_1580['dchi2_vs_pl']:+.2f}$ vs. Planck $\Lambda$CDM  |  $\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$ ($\Delta\mathrm{{AIC}} = {res_1580['daic_vs_opt']:+.2f}$) vs. Floated-$\Omega_m$ $\Lambda$CDM",
-    fontsize=12.0,
+    + rf"Thin-Seam 2B Zener $\Delta\chi^2_{{\mathrm{{Planck}}}} = {d_2bz_lo:+.2f}$ to ${d_2bz_hi:+.2f}$  |  "
+    + rf"Static Thick-Seam $\Delta\chi^2_{{\mathrm{{Planck}}}} = {res_1580['dchi2_vs_pl']:+.2f}$ "
+    + rf"($\Delta\chi^2_{{\mathrm{{opt}}}} = {res_1580['dchi2_vs_opt']:+.2f}$, $\Delta\mathrm{{AIC}} = {res_1580['daic_vs_opt']:+.2f}$)",
+    fontsize=11.4,
 )
-plt.xlabel(r"Redshift $z$", fontsize=12)
-plt.ylabel(r"Marginalized Shape Residual $\Delta\mu(z)$ (mag)", fontsize=12)
-plt.legend(fontsize=9.1, loc="lower left", framealpha=0.93)
-plt.ylim(-0.25, 0.25)
-plt.grid(True, alpha=0.3)
-plt.tight_layout()
+ax.set_xlabel(r"Redshift $z$", fontsize=12)
+ax.set_ylabel(r"Marginalized Shape Residual $\Delta\mu(z)$ (mag)", fontsize=12)
+ax.legend(fontsize=8.8, loc="lower left", framealpha=0.94)
+ax.set_ylim(-0.25, 0.25)
+ax.grid(True, alpha=0.3)
+fig.tight_layout()
 
-# Save directly to Figure3b_Pantheon_Shape.png (loaded by main.tex) plus archive alias
-for fname in ("Figure3b_Pantheon_Shape.png", "Figure3b_Pantheon_Shape_Test_Covariant.png"):
-    plt.savefig(fname, dpi=300, bbox_inches="tight")
-print("\nSaved 'Figure3b_Pantheon_Shape.png' (matches Secs. 8.3.4-8.3.5 / Fig. 3 Bottom LaTeX) and 'Figure3b_Pantheon_Shape_Test_Covariant.png'.")
+# Save directly to Figure3b_Pantheon_Shape.png (loaded by main.tex), PDF vector, plus archive alias
+for fname in ("Figure3b_Pantheon_Shape.png", "Figure3b_Pantheon_Shape.pdf", "Figure3b_Pantheon_Shape_Test_Covariant.png"):
+    fig.savefig(fname, dpi=300, bbox_inches="tight")
+print(
+    "\nSaved 'Figure3b_Pantheon_Shape.png' (matches Secs. 7.10.4 & 8.3.5 / Fig. 3 Bottom LaTeX), "
+    "'Figure3b_Pantheon_Shape.pdf', and 'Figure3b_Pantheon_Shape_Test_Covariant.png'."
+)
 if "agg" not in matplotlib.get_backend().lower():
     plt.show()
 plt.close(fig)
