@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
-Reference: main_updated_v6_8_2.tex (Tier I Lattice-Gauge-RG & Tier II Dual-Seam Edition)
+Reference: main_updated_v6_8-v6.tex (v6.8-v6: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
 
 Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
 1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
@@ -9,10 +9,11 @@ Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPL
 2. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
    and comment-stripped checks for obsolete pre-Direct-Sum / Landau-pole constants such as
    72.67, 74.65, 0.3639, 1.86e-39, -0.38, y5_portal = 1.15, and raw-CID '43 Cepheid SNe Ia').
-3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts
-   and /data/ cache + DESI DR2 filename alias linking.
+3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts,
+   optional `--s26-mode` sub-mode routing for Script #26, and bidirectional /data/ cache + DESI DR2 alias linking.
 4. Output numerical hygiene checks (exit code, NaN/Inf overflow & RuntimeWarning detection, [ FAIL ] verdicts).
-5. Value-anchored v6.8.2 manuscript benchmark regex matching and freshly written figure asset verification.
+5. Value-anchored v6.8-v6 manuscript benchmark regex matching (including Table 5 Part I k=0 Thick/Thin-Seam
+   and Part II k=1,2 Pre-Recombination Triple-Junction p=3 rows & AIC penalties) and fresh figure asset verification.
 6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
 """
 
@@ -34,6 +35,9 @@ from typing import Dict, List, Optional, Set, Tuple
 
 sys.dont_write_bytecode = True
 
+MANUSCRIPT_VERSION = "v6.8-v6"
+MANUSCRIPT_TEX_REF = "main_updated_v6_8-v6.tex"
+
 
 @dataclass(frozen=True)
 class AuditSpec:
@@ -52,12 +56,70 @@ class AuditSpec:
 
 
 # =============================================================================
-# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8.2)
-# Equation & Table numbers match compiled Vacuum_Elastodynamics_Ultra_Updated / v6.8.2:
+# SCRIPT #26 MODE-SPECIFIC BENCHMARK & REQUIRED PATTERN GROUPS
+# =============================================================================
+S26_BENCHMARK_DEFAULT = r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]"
+
+S26_PATTERNS_EQ134: Tuple[str, ...] = (
+    r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]",
+    r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
+    r"133\.9[678]\s*\|\s*0\.1413\s*\|\s*0\.02206",
+    r"86\.(?:07|55|58|68)\s*\|\s*\+56\.(?:16|41|54|67)",
+    r"40\.(?:04|34|43|45)\s*\|\s*\+10\.(?:13|20|28|54)",
+    r"19\.(?:65|83|87|89)\s*\|\s*-10\.(?:04|26|31)",
+    r"\+4\.6[34]\s*\|\s*-(?:18\.(?:20|43|65|72)|19\.87|20\.15)",
+    r"1751\.(?:5[569]|6[013])",
+)
+
+S26_PATTERNS_CONVEX: Tuple[str, ...] = (
+    r"dOm_lat=\+0\.0489.*DR2_GCcomb=39\.01.*Net_dChi2=-5\.51",
+    r"dOm_lat=\+0\.0489.*(?:18\.42|18\.7).*Net_dChi2=-19\.24",
+)
+
+S26_PATTERNS_THIN_T5: Tuple[str, ...] = (
+    r"66\.33\s*\|\s*149\.29.*9\.4[79]\s*\|\s*9\.18\s*\|\s*0\.79[01]/0\.806.*-1\.16\s*\|\s*4964\.82\s*\|\s*\+11\.25\s*\|\s*-10\.63",
+    r"66\.46\s*\|\s*149\.10.*10\.1[37]\s*\|\s*9\.82\s*\|\s*0\.793/0\.80[78].*-1\.30\s*\|\s*4882\.64\s*\|\s*\+9\.51\s*\|\s*-11\.87",
+    r"67\.47\s*\|\s*147\.55.*24\.(?:73|92)\s*\|\s*23\.23\s*\|\s*0\.824/0\.824.*\+0\.44\s*\|\s*4263\.39\s*\|\s*-1\.36\s*\|\s*-7\.60",
+    r"66\.89\s*\|\s*148\.04.*9\.50\s*\|\s*9\.19\s*\|\s*0\.791/0\.806.*-1\.16\s*\|\s*4422\.31\s*\|\s*\+4\.26\s*\|\s*-17\.62",
+    r"-12\.1[01]\\text\{\s*to\s*\}\{-10\.8[67]\}",
+)
+
+S26_PATTERNS_PREREC: Tuple[str, ...] = (
+    r"Pre-Rec p=3 \(k=1, Om=p_c, r0=1\)\s*\|\s*1\s*\|\s*69\.62\s*\|\s*142\.30\s*\|\s*13\.26\s*\|\s*0\.1510\s*\|\s*0\.1488\s*\|\s*9\.37\s*\|\s*9\.08\s*\|\s*0\.832\s*\|\s*16\.51\s*\|\s*-1\.16\s*\|\s*2527\.90\s*\|\s*-39\.27\s*\|\s*-37\.27",
+    r"Pre-Rec p=3 \(k=1, Om=p_c, rI=1\)\s*\|\s*1\s*\|\s*69\.70\s*\|\s*142\.22\s*\|\s*13\.26\s*\|\s*0\.1514\s*\|\s*0\.1484\s*\|\s*9\.93\s*\|\s*9\.62\s*\|\s*0\.835\s*\|\s*16\.43\s*\|\s*-1\.30\s*\|\s*2512\.15\s*\|\s*-39\.22\s*\|\s*-37\.22",
+    r"Pre-Rec p=3 \(k=2, Om=0\.303, r0=1\)\s*\|\s*2\s*\|\s*70\.21\s*\|\s*142\.69\s*\|\s*13\.25\s*\|\s*0\.1494\s*\|\s*0\.1504\s*\|\s*11\.22\s*\|\s*10\.60\s*\|\s*0\.815\s*\|\s*16\.97\s*\|\s*-1\.44\s*\|\s*2306\.27\s*\|\s*-40\.89\s*\|\s*-36\.89",
+    r"Pre-Rec p=3 \(k=2, Om=0\.303, rI=1\)\s*\|\s*2\s*\|\s*70\.29\s*\|\s*142\.60\s*\|\s*13\.25\s*\|\s*0\.1497\s*\|\s*0\.1501\s*\|\s*10\.32\s*\|\s*9\.83\s*\|\s*0\.818\s*\|\s*16\.88\s*\|\s*-1\.41\s*\|\s*2293\.00\s*\|\s*-42\.00\s*\|\s*-38\.00",
+    r"Pre-Rec p=3 \(k=2, Om=0\.295, r0=1\)\s*\|\s*2\s*\|\s*70\.78\s*\|\s*143\.05\s*\|\s*13\.24\s*\|\s*0\.1478\s*\|\s*0\.1520\s*\|\s*21\.38\s*\|\s*19\.75\s*\|\s*0\.799\s*\|\s*17\.49\s*\|\s*-1\.34\s*\|\s*2129\.64\s*\|\s*-33\.50\s*\|\s*-29\.50",
+    r"Pre-Rec p=3 \(k=2, Om=0\.295, rI=1\)\s*\|\s*2\s*\|\s*70\.86\s*\|\s*142\.97\s*\|\s*13\.24\s*\|\s*0\.1481\s*\|\s*0\.1517\s*\|\s*19\.04\s*\|\s*17\.69\s*\|\s*0\.802\s*\|\s*17\.40\s*\|\s*-1\.14\s*\|\s*2118\.85\s*\|\s*-35\.76\s*\|\s*-31\.76",
+    r"-39\.27\\text\{\s*to\s*\}\{-39\.22\}.*-37\.27\\text\{\s*to\s*\}\{-37\.22\}\$?\s*AIC",
+    r"-42\.00\\text\{\s*to\s*\}\{-33\.50\}.*-38\.00\\text\{\s*to\s*\}\{-29\.50\}\$?\s*AIC",
+    r"Footnote '\\ddagger' sub-totals:.*-17\.41\\text\{\s*to\s*\}\{-17\.05\}.*-22\.17\\text\{\s*to\s*\}\{-19\.91\}",
+)
+
+
+def s26_patterns_for_mode(mode: str) -> Tuple[str, Tuple[str, ...]]:
+    """Returns (benchmark_regex, required_patterns) matching Script #26's `--mode` selection."""
+    if mode == "eq134":
+        all_p = S26_PATTERNS_EQ134 + S26_PATTERNS_THIN_T5
+        return all_p[0], all_p[1:]
+    if mode == "convex":
+        return S26_PATTERNS_CONVEX[0], S26_PATTERNS_CONVEX[1:]
+    if mode == "table5":
+        all_p = S26_PATTERNS_EQ134 + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
+        return all_p[0], all_p[1:]
+    if mode == "prerec":
+        return S26_PATTERNS_PREREC[0], S26_PATTERNS_PREREC[1:]
+    all_p = S26_PATTERNS_EQ134 + S26_PATTERNS_CONVEX + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
+    return S26_BENCHMARK_DEFAULT, all_p[1:]
+
+
+# =============================================================================
+# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v6)
+# Equation & Table numbers match compiled Vacuum_Elastodynamics_Ultra_Updated / main_updated_v6_8-v6.tex:
 #   Table 1 (Gauge RG), Table 2 (Dual-Scale Baryon/QCD Ledger), Table 3 (WL S8),
-#   Table 4 (16-pt BAO), Table 5 (Full-Cov Rheological Branch Audit), Table 6 (BBN),
-#   Table 7 (CC31), Table 8 (Pantheon+), Table 9 (Global Budget), Table 10 (Scorecard),
-#   Table 11 (E8 248 Spectrum).
+#   Table 4 (16-pt BAO), Table 5 (Full-Cov Rheological Branch Audit: Part I k=0 & Part II k=1,2 Pre-Rec p=3),
+#   Table 6 (BBN), Table 7 (CC31), Table 8 (Pantheon+), Table 9 (Global Budget),
+#   Table 10 (Cross-Scale Scorecard), Table 11 (E8 248 Spectrum).
 # =============================================================================
 AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     # 1. Core Resolution (H0 & S8 Tensions) — 4 Scripts
@@ -212,7 +274,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         r"(0\.96|1\.3[01]|3\.30|3\.71|2\.52|1\.86|2\.68)",
         ("Figure_ISW_Convolved_Observational.pdf",),
     ),
-   AuditSpec(
+    AuditSpec(
         17, "3. Consistency & Safety Checks",
         "generate_Figure3b_validate_shape.py", "Secs. 7.10.4 & 8.3.5 (Eq. 113), Fig. 3 Bot, Tabs. 5, 8-9",
         "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580, k=0 Dual-Seam bracket)",
@@ -267,7 +329,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
 
     # 5. Global Statistical Verdict — 3 Scripts
-   AuditSpec(
+    AuditSpec(
         24, "5. Global Statistical Verdict",
         "validate_global_stats.py", "Sec. 9.11, Table 9",
         "Live non-overlapping Dual-Seam multi-probe Delta chi^2 budget (k=0)",
@@ -290,24 +352,13 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         26, "5. Global Statistical Verdict",
-        "ved_auto_download_and_verify.py", "Secs. 3.2.2, 7.10.4, 9.11 & 10.3, Tabs. 5 & 9",
-        "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Thick/Thin-Seam audit",
-        r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]",
+        "ved_auto_download_and_verify.py",
+        "Secs. 3.2.2, 7.10.4-7.10.5, 9.11 & 10.1-10.3, Tabs. 5, 9 & 10",
+        "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Thick/Thin/Pre-Rec (p=3) audit",
+        S26_BENCHMARK_DEFAULT,
         (),
         default_timeout_s=360,
-        required_patterns=(
-            r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
-            r"133\.9[678]\s*\|\s*0\.1413\s*\|\s*0\.02206",
-            r"86\.(?:07|55|58|68)\s*\|\s*\+56\.(?:16|41|54|67)",
-            r"40\.(?:04|34|43|45)\s*\|\s*\+10\.(?:13|20|28|54)",
-            r"19\.(?:65|83|87|89)\s*\|\s*-10\.(?:04|26|31)",
-            r"\+4\.6[34]\s*\|\s*-(?:18\.(?:20|43|65|72)|19\.87|20\.15)",
-            r"1751\.(?:5[569]|6[013])",
-            r"dOm_lat=\+0\.0489.*(?:18\.42|18\.7)",
-            r"66\.33\s*\|\s*149\.29.*9\.4[79]\s*\|\s*9\.18\s*\|\s*0\.79[01]/0\.806",
-            r"66\.46\s*\|\s*149\.10.*10\.1[37]\s*\|\s*9\.82\s*\|\s*0\.793/0\.80[78]",
-            r"67\.47\s*\|\s*147\.55.*24\.(?:73|92)\s*\|\s*23\.23\s*\|\s*0\.824/0\.824",
-        ),
+        required_patterns=s26_patterns_for_mode("all")[1],
     ),
 
     # 6. Coupled Boltzmann & Top-Down Cosserat Gauge / Higgs RG — 3 Scripts
@@ -397,9 +448,9 @@ LEGACY_PATTERNS: Tuple[Tuple[str, str], ...] = (
     (r"G_RATIO\s*\*\*\s*ALPHA_THOMSON", "excluded G^4 stellar brightening (finalized: G_local === G_0)"),
 )
 
-# Catches Markdown '* ' -> '- ' continuation corruptions, including '- quad(', '- np.concatenate', and '- ((T_pl...'
+# Catches Markdown '* ' -> '- ' continuation corruptions, including '- quad(', '- np.concatenate', '- ((...', and '- (t0 ** 2)'
 CORRUPTED_CONTINUATION_RE = re.compile(
-    r"^\s*-\s*(?:np\.(?:concatenate|diff|sqrt|sum|exp)|quad\(|coulomb_fermi_factor\(|\(1\.0\s*\+\s*np\.exp|\(\()",
+    r"^\s*-\s*(?:np\.(?:concatenate|diff|sqrt|sum|exp)|quad\(|coulomb_fermi_factor\(|\(1\.0\s*\+\s*np\.exp|\(\(|\((?:t0|w_th)\s*\*\*)",
     re.MULTILINE,
 )
 
@@ -528,10 +579,11 @@ def _safe_link_or_copy(src_file: Path, dst_file: Path) -> None:
 
 
 def link_cached_datasets(work_dir: Path, data_dir: Path) -> None:
-    """Exposes cached files in /data/ inside work_dir and cross-links DESI DR2 short/official filename aliases."""
+    """Bidirectionally exposes cached datasets between /data/ and work_dir and links DESI DR2 filename aliases."""
     if data_dir.is_dir() and data_dir.resolve() != work_dir.resolve():
         for cache_name in CACHED_DATASET_FILES:
             _safe_link_or_copy(data_dir / cache_name, work_dir / cache_name)
+            _safe_link_or_copy(work_dir / cache_name, data_dir / cache_name)
 
     for short_name, full_name in DATASET_ALIAS_PAIRS:
         for base_dir in (work_dir, data_dir):
@@ -541,6 +593,8 @@ def link_cached_datasets(work_dir: Path, data_dir: Path) -> None:
         if data_dir.is_dir() and data_dir.resolve() != work_dir.resolve():
             _safe_link_or_copy(data_dir / full_name, work_dir / short_name)
             _safe_link_or_copy(data_dir / short_name, work_dir / full_name)
+            _safe_link_or_copy(work_dir / full_name, data_dir / short_name)
+            _safe_link_or_copy(work_dir / short_name, data_dir / full_name)
 
 
 def bootstrap_upstream_datasets(
@@ -615,6 +669,7 @@ def run_single_audit(
     timeout_override: Optional[int],
     strict_mode: bool,
     extra_args: Tuple[str, ...] = (),
+    pattern_override: Optional[Tuple[str, Tuple[str, ...]]] = None,
 ) -> AuditResult:
     log_path = log_dir / f"{spec.index:02d}_{Path(spec.filename).stem}.log"
 
@@ -714,7 +769,11 @@ def run_single_audit(
                 notes_list.append(warn_msg)
 
     # 2. Check primary benchmark_regex AND all required_patterns
-    all_patterns = (spec.benchmark_regex,) + tuple(spec.required_patterns)
+    if pattern_override is not None:
+        bench_re, req_pats = pattern_override
+    else:
+        bench_re, req_pats = spec.benchmark_regex, spec.required_patterns
+    all_patterns = (bench_re,) + tuple(req_pats)
     missing_patterns = [p for p in all_patterns if not re.search(p, stdout_text)]
     bench_ok = len(missing_patterns) == 0
     if not bench_ok and proc.returncode == 0:
@@ -757,7 +816,11 @@ def run_single_audit(
     else:
         status = "PASS"
 
-    summary_note = "; ".join(notes_list) if notes_list else "Verified against consolidated VED v6.8.2 manuscript"
+    summary_note = (
+        "; ".join(notes_list)
+        if notes_list
+        else f"Verified against consolidated VED {MANUSCRIPT_VERSION} ({MANUSCRIPT_TEX_REF})"
+    )
     return AuditResult(
         spec.index, spec.category, display_name, spec.manuscript_ref,
         status, elapsed, proc.returncode, bench_ok, assets_str,
@@ -771,8 +834,9 @@ def run_single_audit(
 def write_markdown_report(results: List[AuditResult], report_path: Path, total_s: float) -> None:
     counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
     lines = [
-        "# Vacuum Elastodynamics (v6.8.2) — Automated 29-Script Verification Report",
+        f"# Vacuum Elastodynamics ({MANUSCRIPT_VERSION}) — Automated 29-Script Verification Report",
         "",
+        f"- **Reference Manuscript:** `{MANUSCRIPT_TEX_REF}`",
         f"- **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"- **Total Wall Time:** `{total_s:.2f} s`",
         f"- **Summary:** `PASS = {counts['PASS']}` | `WARN = {counts['WARN']}` | "
@@ -801,6 +865,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#25)")
     parser.add_argument("--skip-boltzmann", action="store_true", help="Skip 4-stage linear Boltzmann run (#27)")
     parser.add_argument("--no-auto-download", action="store_true", help="Disable pre-suite auto-download of missing .cov matrices")
+    parser.add_argument(
+        "--s26-mode",
+        choices=("all", "eq134", "convex", "table5", "prerec"),
+        default="all",
+        help="Sub-mode passed to Script #26 ved_auto_download_and_verify.py (default: all)",
+    )
     parser.add_argument("--filter", default="", help="Run only scripts whose filename matches substring/regex")
     parser.add_argument("--ids", default="", help="Run only selected script numbers/ranges (e.g., '5,6,25-29')")
     parser.add_argument("--timeout", type=int, default=None, help="Override per-script timeout in seconds")
@@ -833,8 +903,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ]
 
     print("=" * 135)
-    print("   VACUUM ELASTODYNAMICS (VED_V2 v6.8.2): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
-    print(f"   Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  Headless MPLBACKEND=Agg")
+    print(f"   VACUUM ELASTODYNAMICS (VED_V2 {MANUSCRIPT_VERSION}): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
+    print(f"   Reference: {MANUSCRIPT_TEX_REF}  |  Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  MPLBACKEND=Agg")
     print("=" * 135)
 
     suite_t0 = time.perf_counter()
@@ -851,7 +921,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         script_path = resolve_script_path(src_dir, work_dir, spec.filename, spec.fallback_filenames)
         extra_list: List[str] = []
+        pat_override: Optional[Tuple[str, Tuple[str, ...]]] = None
         if spec.index == 26:
+            extra_list.extend(["--mode", args.s26_mode])
+            pat_override = s26_patterns_for_mode(args.s26_mode)
             if args.no_auto_download:
                 extra_list.append("--no-download")
             if data_dir.is_dir():
@@ -867,6 +940,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             timeout_override=args.timeout,
             strict_mode=args.strict,
             extra_args=tuple(extra_list),
+            pattern_override=pat_override,
         )
         if spec.index == 26:
             link_cached_datasets(work_dir, data_dir)
@@ -886,7 +960,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     json_path.write_text(
         json.dumps(
             {
-                "manuscript_version": "v6.8.2",
+                "manuscript_version": MANUSCRIPT_VERSION,
+                "manuscript_tex": MANUSCRIPT_TEX_REF,
                 "generated_at": dt.datetime.now().isoformat(),
                 "total_elapsed_s": round(total_elapsed, 3),
                 "counts": counts,
