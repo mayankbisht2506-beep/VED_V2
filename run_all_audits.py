@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
 Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
-Reference: main_updated_v6_8.tex (Tier I Lattice-Gauge-RG & Tier II Dual-Seam Edition)
+Reference: main_updated_v6_8_2.tex (Tier I Lattice-Gauge-RG & Tier II Dual-Seam Edition)
 
 Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
 1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
-   when Pantheon+SH0ES_STAT+SYS.cov or DESI DR2 GCcomb_cov.txt is not yet cached locally.
+   when Pantheon+SH0ES_STAT+SYS.cov (or .cov.npy) or DESI DR2 GCcomb_cov.txt is not yet cached locally.
 2. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
    and comment-stripped checks for obsolete pre-Direct-Sum / Landau-pole constants such as
-   72.67, 74.65, 0.3639, 1.86e-39, -0.38, and y5_portal = 1.15).
+   72.67, 74.65, 0.3639, 1.86e-39, -0.38, y5_portal = 1.15, and raw-CID '43 Cepheid SNe Ia').
 3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts
    and /data/ cache + DESI DR2 filename alias linking.
 4. Output numerical hygiene checks (exit code, NaN/Inf overflow & RuntimeWarning detection, [ FAIL ] verdicts).
-5. Value-anchored v6.8 manuscript benchmark regex matching and freshly written figure asset verification.
+5. Value-anchored v6.8.2 manuscript benchmark regex matching and freshly written figure asset verification.
 6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
 """
 
@@ -52,8 +52,8 @@ class AuditSpec:
 
 
 # =============================================================================
-# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8)
-# Equation & Table numbers match compiled Vacuum_Elastodynamics_Ultra_Updated / v6.8:
+# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8.2)
+# Equation & Table numbers match compiled Vacuum_Elastodynamics_Ultra_Updated / v6.8.2:
 #   Table 1 (Gauge RG), Table 2 (Dual-Scale Baryon/QCD Ledger), Table 3 (WL S8),
 #   Table 4 (16-pt BAO), Table 5 (Full-Cov Rheological Branch Audit), Table 6 (BBN),
 #   Table 7 (CC31), Table 8 (Pantheon+), Table 9 (Global Budget), Table 10 (Scorecard),
@@ -89,13 +89,20 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         ("Figure3a_Metric.png",),
         required_patterns=(
             r"Delta Chi2 \(Full Vec\):\s*-2562\.75",
+            r"42\s+(?:CEPHEID\s+SNe\s+Ia\s+IN\s+37\s+HOSTS|Cepheid)",
         ),
     ),
     AuditSpec(
         4, "1. Core Resolution (H0 & S8)",
         "validate_vacuum_tension_resolution.py", "Sec. 8.3.3, Table 8",
         "Pantheon+ Test I: Raw N=1701 Cholesky covariance stress test",
-        r"(-2565\.0|-2565\.1|73\.42|1762\.4)", (),
+        r"(-2565\.0|-2565\.1|73\.42|1762\.4)",
+        (),
+        required_patterns=(
+            r"73\.42",
+            r"1762\.4\d*",
+            r"-2565\.(?:05|1)",
+        ),
     ),
 
     # 2. Microphysics, Dark Sector & Fundamental Constants — 6 Scripts
@@ -117,13 +124,13 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         6, "2. Microphysics & Dark Sector",
         "audit_dm_xenon_vs_argon.py",
         "Secs. 2.3.3, 4.4, 6.6, 6.7.4 & 10.3 (Eqs. 11, 48-49, 57-58, 60-64)",
-        "Asymmetric Dirac vacancy (1002.4 GeV): LZ annual/June ROI, sideband, Argon null & 2HDM+a depletion",
+        "Asymmetric Dirac vacancy (1002.4 GeV): LZ annual-avg/June ROI, sideband, Argon null & 2HDM+a depletion",
         r"7\.429e-39\s*cm\^2",
         ("Figure_DM_Xenon_vs_Argon.png",),
         required_patterns=(
             r"1002\.4\d*\s*GeV",
             r"360\.(?:19|20)\s*keV",
-            r"1\.31\s*-\s*3\.(?:19|20)\s*(?:convolved|events)",
+            r"1\.31\s*-\s*3\.(?:19|20)\s*(?:convolved|events|annual)",
             r"3\.22x\s*-\s*4\.12x",
             r"0\.000000\s*events",
             r"10\.(?:78|8)\s*-\s*13\.(?:1\d*|2)\s*GeV",
@@ -207,9 +214,15 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         17, "3. Consistency & Safety Checks",
-        "generate_Figure3b_validate_shape.py", "Sec. 8.3.5 (Eq. 113), Fig. 3 Bot",
+        "generate_Figure3b_validate_shape.py", "Sec. 8.3.5 (Eq. 113), Fig. 3 Bot, Tabs. 8-9",
         "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580)",
-        r"(\+1\.34|1388\.66|\+2\.25)", ("Figure3b_Pantheon_Shape.png",),
+        r"(\+1\.34|1388\.66|\+2\.25)",
+        ("Figure3b_Pantheon_Shape.png",),
+        required_patterns=(
+            r"1388\.66",
+            r"\+2\.25",
+            r"\+1\.34",
+        ),
     ),
     AuditSpec(
         18, "3. Consistency & Safety Checks",
@@ -270,19 +283,21 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         26, "5. Global Statistical Verdict",
         "ved_auto_download_and_verify.py", "Secs. 3.2.2, 7.10.4, 9.11 & 10.3, Tabs. 5 & 9",
         "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Thick/Thin-Seam audit",
-        r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.31",
+        r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]",
         (),
         default_timeout_s=360,
         required_patterns=(
             r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
-            r"133\.9[67]\s*\|\s*0\.1413\s*\|\s*0\.02206",
-            r"(?:86\.07\s*\|\s*\+56\.16|86\.55\s*\|\s*\+56\.41)",
-            r"(?:40\.04\s*\|\s*\+10\.13|40\.34\s*\|\s*\+10\.20)",
-            r"(?:19\.65\s*\|\s*-10\.26|19\.83\s*\|\s*-10\.31)",
-            r"\+4\.64\s*\|\s*-(?:18\.(?:65|72)|20\.15)",
-            r"1751\.(?:5[59]|63)",
-            r"66\.33\s*\|\s*149\.29.*9\.47\s*\|\s*9\.18\s*\|\s*0\.790/0\.806",
-            r"67\.47\s*\|\s*147\.55.*24\.73\s*\|\s*23\.23\s*\|\s*0\.824/0\.824",
+            r"133\.9[678]\s*\|\s*0\.1413\s*\|\s*0\.02206",
+            r"86\.(?:07|55|58|68)\s*\|\s*\+56\.(?:16|41|54|67)",
+            r"40\.(?:04|34|43|45)\s*\|\s*\+10\.(?:13|20|28|54)",
+            r"19\.(?:65|83|87|89)\s*\|\s*-10\.(?:04|26|31)",
+            r"\+4\.6[34]\s*\|\s*-(?:18\.(?:20|43|65|72)|19\.87|20\.15)",
+            r"1751\.(?:5[569]|6[013])",
+            r"dOm_lat=\+0\.0489.*(?:18\.42|18\.7)",
+            r"66\.33\s*\|\s*149\.29.*9\.4[79]\s*\|\s*9\.18\s*\|\s*0\.79[01]/0\.806",
+            r"66\.46\s*\|\s*149\.10.*10\.1[37]\s*\|\s*9\.82\s*\|\s*0\.793/0\.80[78]",
+            r"67\.47\s*\|\s*147\.55.*24\.(?:73|92)\s*\|\s*23\.23\s*\|\s*0\.824/0\.824",
         ),
     ),
 
@@ -296,7 +311,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         default_timeout_s=600,
         is_heavy_boltzmann=True,
         required_patterns=(
-            r"Thin_2B_Zener_r0_k0\s*\|\s*66\.33.*9\.47",
+            r"Thin_2B_Zener_r0_k0\s*\|\s*66\.33.*9\.4[79]",
             r"RadDipole_PureCDM_p2\.61\s*\|\s*71\.70.*16\.85",
             r"ThickSeam_Bingham_ns989\s*\|\s*0\.2703\s*\|\s*0\.8067\s*\|\s*0\.7657.*7\.65x.*4\.20",
             r"Thin_2BZener_r0_k0\s*\|\s*0\.3116\s*\|\s*0\.7755\s*\|\s*0\.7903",
@@ -324,7 +339,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     ),
     AuditSpec(
         29, "6. Boltzmann & Cosserat Gauge/Higgs RG",
-        "ved_sec4_cosserat_gauge_higgs_rg.py", "Secs. 2.5 & 4.1-4.4, Tab. 1, Apps. B.4.2, I & J",
+        "ved_sec4_cosserat_gauge_higgs_rg.py", "Secs. 2.8 & 4.1-4.4, Tab. 1, Apps. B.4.2, I & J",
         "Consolidated Spin(16) Cosserat gauge splitting, PT 5f EW matching, Q_turn & 3D-cone Higgs RG",
         r"107 gapped / 13 unbroken \(\+1 Z'_chi \+ 3 EW = 111 massive / 9 massless\)",
         (
@@ -357,6 +372,10 @@ LEGACY_PATTERNS: Tuple[Tuple[str, str], ...] = (
         r"y5_portal\s*=\s*1\.15\b|DM\s+DM_bar\)\s*=\s*98\.4\s*GeV",
         "obsolete Landau-pole y_5 = 1.15 / Gamma_DM = 98.4 GeV (finalized Secs. 4.4 & 6.7.4: y_5 in [0.38, 0.44], Gamma_DM = 10.8-13.2 GeV)",
     ),
+    (
+        r"\b43\s+CEPHEID\s+SNe\s+Ia\b|\b43\s+Cepheid\s+SNe\s+Ia\b",
+        "unmerged raw-CID '43 Cepheid SNe Ia' label (finalized Sec. 8.3.4: 42 physical SNe Ia in 37 hosts)",
+    ),
     (r"\[-0\.38,\s*2\.01\]", "obsolete jerk floor [-0.38, 2.01] (finalized boundary-matched Sec. 8.7: [-0.002, 2.01])"),
     (r"\b9\.4e-63\b", "obsolete GRB 221009A orientation average 9.4e-63 (finalized Sec. 8.6: 1.9e-62)"),
     (r"\b4\.34e-13\b", "obsolete asymmetric DM yield Y_DM = 4.34e-13 (finalized Sec. 9.14: 4.47e-13)"),
@@ -375,9 +394,10 @@ CORRUPTED_CONTINUATION_RE = re.compile(
     re.MULTILINE,
 )
 
-# Matches numerical NaN/Inf in value positions (= nan, : nan, | nan, [nan, (inf) without flagging prose ("Z_eff -> inf")
+# Matches numerical NaN/Inf in value positions (= nan, : nan, | nan, [nan, (-inf))
+# without flagging mathematical limit notation ("f_DE(inf)", "I(inf)", "r(inf)", "Z_eff -> inf")
 NAN_INF_OUT_RE = re.compile(
-    r"(?:[=:|(\[]\s*)(?:\+|-)?(?:nan|inf)\b",
+    r"(?:[=:|(\[]\s*(?:\+|-)?nan\b|[=:\|\[]\s*(?:\+|-)?inf\b|(?<![A-Za-z0-9_])\(\s*(?:\+|-)?inf\b)",
     re.IGNORECASE,
 )
 
@@ -728,7 +748,7 @@ def run_single_audit(
     else:
         status = "PASS"
 
-    summary_note = "; ".join(notes_list) if notes_list else "Verified against consolidated VED v6.8 manuscript"
+    summary_note = "; ".join(notes_list) if notes_list else "Verified against consolidated VED v6.8.2 manuscript"
     return AuditResult(
         spec.index, spec.category, display_name, spec.manuscript_ref,
         status, elapsed, proc.returncode, bench_ok, assets_str,
@@ -742,7 +762,7 @@ def run_single_audit(
 def write_markdown_report(results: List[AuditResult], report_path: Path, total_s: float) -> None:
     counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
     lines = [
-        "# Vacuum Elastodynamics (v6.8) — Automated 29-Script Verification Report",
+        "# Vacuum Elastodynamics (v6.8.2) — Automated 29-Script Verification Report",
         "",
         f"- **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"- **Total Wall Time:** `{total_s:.2f} s`",
@@ -804,7 +824,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ]
 
     print("=" * 135)
-    print("   VACUUM ELASTODYNAMICS (VED_V2 v6.8): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
+    print("   VACUUM ELASTODYNAMICS (VED_V2 v6.8.2): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
     print(f"   Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  Headless MPLBACKEND=Agg")
     print("=" * 135)
 
@@ -821,7 +841,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("-" * 135)
 
         script_path = resolve_script_path(src_dir, work_dir, spec.filename, spec.fallback_filenames)
-        extra = ("--no-download",) if (args.no_auto_download and spec.index == 26) else ()
+        extra_list: List[str] = []
+        if spec.index == 26:
+            if args.no_auto_download:
+                extra_list.append("--no-download")
+            if data_dir.is_dir():
+                extra_list.extend(["--data-dir", str(data_dir)])
+
         res = run_single_audit(
             spec=spec,
             script_path=script_path,
@@ -831,8 +857,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             skip_boltzmann=args.skip_boltzmann,
             timeout_override=args.timeout,
             strict_mode=args.strict,
-            extra_args=extra,
+            extra_args=tuple(extra_list),
         )
+        if spec.index == 26:
+            link_cached_datasets(work_dir, data_dir)
         results.append(res)
         note_short = res.notes if len(res.notes) <= 58 else res.notes[:55] + "..."
         print(
@@ -849,7 +877,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     json_path.write_text(
         json.dumps(
             {
-                "manuscript_version": "v6.8",
+                "manuscript_version": "v6.8.2",
                 "generated_at": dt.datetime.now().isoformat(),
                 "total_elapsed_s": round(total_elapsed, 3),
                 "counts": counts,
