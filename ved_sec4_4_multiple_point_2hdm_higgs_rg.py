@@ -909,14 +909,22 @@ def run_multiple_point_higgs_audit():
     # Stage 5. Decoupled 1-Loop 2HDM+a Singlet Twist-Pseudoscalar RG Audit (Sec. 4.4 & Sec. 6.7)
     ra = audit_2hdm_plus_a_singlet_rg()
     b042 = ra["brackets"][0.42]
+    _inw = lambda lo, hi: (
+        round(float(np.ceil(lo * 1000.0 - 1.0e-12) / 1000.0), 3),
+        round(float(np.floor(hi * 1000.0 + 1.0e-12) / 1000.0), 3),
+    )
+    la_all_lo, la_all_hi = _inw(ra["inter_la_min"], ra["inter_la_max"])
+    la_042_lo, la_042_hi = _inw(b042["la_min"], b042["la_max"])
+    assert (la_all_lo, la_all_hi) == (0.133, 0.179) and (la_042_lo, la_042_hi) == (0.112, 0.181)
+
     print("[5. Planck-Perturbative 2HDM+a Singlet Pseudoscalar RG Audit (lambda_{P1,2} = 0, N_D = 4 Dirac DM)]")
     print(
-        f"    All-Window Positivity/Unitarity:   y_5(2 TeV) in [0.38, 0.44] -> tilde_lambda_a(2 TeV) in [{ra['inter_la_min']:.3f}, {ra['inter_la_max']:.3f}] "
-        f"keeps tilde_lambda_a(mu <= M_P) in [0, 8*pi/3] (Paper: [0.133, 0.179])"
+        f"    All-Window Positivity/Unitarity:   y_5(2 TeV) in [0.38, 0.44] -> tilde_lambda_a(2 TeV) in [{la_all_lo:.3f}, {la_all_hi:.3f}] "
+        f"(raw [{ra['inter_la_min']:.4f}, {ra['inter_la_max']:.4f}]; Paper: [0.133, 0.179])"
     )
     print(
-        f"    Benchmark y_5(2 TeV) = 0.42:       tilde_lambda_a(2 TeV) in [{b042['la_min']:.3f}, {b042['la_max']:.3f}] | "
-        f"y_5(M_P) = {b042['y5_MP']:.3f} < sqrt(4*pi) (Paper: [0.112, 0.181], y_5(M_P) ~ 0.43)"
+        f"    Benchmark y_5(2 TeV) = 0.42:       tilde_lambda_a(2 TeV) in [{la_042_lo:.3f}, {la_042_hi:.3f}] "
+        f"(raw [{b042['la_min']:.4f}, {b042['la_max']:.4f}]) | y_5(M_P) = {b042['y5_MP']:.3f} < sqrt(4*pi) (Paper: [0.112, 0.181], ~0.43)"
     )
     print(
         f"    Resonance Width & O(1) Pole Gate:  Gamma(a -> DM DMbar; m_a=2.07 TeV) = {ra['gamma_dm_mixed'][0]:.1f}-{ra['gamma_dm_mixed'][1]:.1f} GeV "
