@@ -3,10 +3,10 @@
 # !pip install -q numpy scipy requests
 
 """
-Vacuum Elastodynamics (VED_V2 v6.8) — Script #26
+Vacuum Elastodynamics (VED_V2 v6.8-v11) — Script #26
 Auto-Downloading Full-Covariance DESI DR2 (ALL_GCcomb) & Pantheon+SH0ES
 Thick-Seam, Thin-Seam & Pre-Recombination Triple-Junction (p=3) Rheological Audit
-(Secs. 3.2.2, 7.10.4, 7.10.5, 9.11; Tables 5 & 9)
+(Secs. 3.2.2, 7.6, 7.7, 7.10.4, 7.10.5, 8.3.1, 9.11; Tables 5 & 9)
 
 Features:
 1. Automatic upstream fetching, ./data/ discovery, DESI DR2 short/official filename
@@ -15,16 +15,17 @@ Features:
    and comoving sound/drag horizon quadrature unified on r_d^Planck = 147.09 Mpc.
 3. Eisenstein & Hu (1998) no-wiggle transfer integration (with scale-dependent causal
    conformal-horizon entry g_pol(z_entry(k)) via k * eta(z_entry) = 2*pi on pre-rec
-   radiation-unpinning trajectories) + pure-quadratic-impedance (1 + eta_macro^2)
-   linear growth ODE yielding S_8,WL (EH / diff) and 9-point RSD chi^2.
+   radiation-unpinning trajectories) + pure-quadratic-impedance (1 + eta_macro^2, Eq. 93)
+   linear growth ODE (Eq. 95) yielding S_8,WL (EH / diff) and 9-point RSD chi^2.
 4. Exact Cholesky 1701x1701 Pantheon+SH0ES (unmarginalized N=1701 and M_B-marginalized
    non-calibrator N=1580), 13x13 DESI DR2 ALL_GCcomb, 13-bin DESI DR2 Table IV, 42-SN
    (37-host) SH0ES Cepheid prior, and 31-point Cosmic Chronometer evaluations across
    k=0 Thick-Seam, k=0 Thin-Seam, and k=1,2 Pre-Recombination Triple-Junction (p=3)
-   branches, printing v4-formatted multi-line Table 5 LaTeX rows and footnotes.
+   branches, printing v6.8-v11 multi-line Table 5 LaTeX rows and footnotes.
 """
 
 import argparse
+import math
 import os
 import shutil
 import sys
@@ -273,29 +274,29 @@ _FFD_RATIO_TAB = np.array([
 OMEGA_NU_MASSIVE_0 = float(OMEGA_NU_1_REL * np.interp(Y_NU_0, _Y_FD_TAB, _FFD_RATIO_TAB))
 
 # VED Tier I & Tier II Topological / Rheological Constants
-ALPHA_IR_INV = 137.035999
-TAU_CRIT = 1.0 / (2.0 * np.pi)
-ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / ALPHA_IR_INV)   # 0.1568321
-DELTA_OMEGA = ZETA_SAT / 3.0                       # 0.0522774
-B_VISC = float(np.sqrt(1.0 - DELTA_OMEGA))         # 0.9735105
-P_C = 0.311608
-Y_MAX = 0.2090
-DELTA_GEO = 0.225
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)              # 0.1779750
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)                  # 1.2165080
-CHI_EARLY = G_EARLY - 1.0                          # 0.2165080
-Z_TRANS = 0.641
-WIDTH = 0.082
+ALPHA_IR_INV = 137.035999                           # Frozen Thomson limit (Eq. 38)
+TAU_CRIT = 1.0 / (2.0 * np.pi)                      # Frenkel spinodal limit (Eq. 4)
+ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / ALPHA_IR_INV)    # 0.1568321 (Eq. 46)
+DELTA_OMEGA = ZETA_SAT / 3.0                        # 0.0522774 (Eq. 76)
+B_VISC = float(np.sqrt(1.0 - DELTA_OMEGA))          # 0.9735105 (Eq. 78)
+P_C = 0.311608                                      # Simple Cubic site percolation (Eq. 12 / Eq. 61)
+Y_MAX = 0.2090                                      # Percolation compliance (Eq. 15)
+DELTA_GEO = 0.225                                   # sin(theta_C) thick-seam ansatz (Eq. 69)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)               # 0.1779750 (Eq. 70)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)                   # 1.2165080 (Eq. 71)
+CHI_EARLY = G_EARLY - 1.0                           # 0.2165080
+Z_TRANS = 0.641                                     # Percolation midpoint (Eq. 14)
+WIDTH = 0.082                                       # Jacobian transition width (Eq. 107)
 
 Z_STAR_REF = 1089.90
 Z_DRAG_REF = 1059.94
 RD_PLANCK_REF = 147.09
 CHI2_DR2_TABLE5_REF = 30.14
 
-# SH0ES 42-SN (37-host) local Cepheid calibration prior (Sec. 8.3.4)
+# SH0ES 42-SN (37-host) local Cepheid calibration prior (Sec. 8.3.4 & Table 5 Note \ddagger)
 H0_PLANCK = 67.36
 H0_SH0ES = 73.04
-H0_SH0ES_THAW_MID = 72.74  # VED Rung-3 thawing-Zener re-extraction (72.59-72.89)
+H0_SH0ES_THAW_2BZ = 72.88   # 2B-Zener Rung-3 thawing re-extraction (72.88 +/- 1.04; full Zener bracket 72.59-72.89)
 ERR_SH0ES = 1.04
 CHI2_PLANCK_CAL_ANCHOR = 27.587
 SIGMA_M_CAL = 5.0 * np.log10(H0_SH0ES / H0_PLANCK) / np.sqrt(CHI2_PLANCK_CAL_ANCHOR)
@@ -328,8 +329,8 @@ def eval_creep_integral(z):
 
 
 def bbn_deuterium_sigma(omega_b: float) -> Tuple[float, float]:
-    """PArthENoPE scaling around omega_b = 0.02237 vs. Cooke et al. 10^5 D/H = 2.527 +/- 0.050."""
-    dh_1e5 = 2.527 * ((0.02237 / omega_b) ** 1.60)
+    """PArthENoPE (-1.55) scaling around omega_b = 0.02237 vs. Cooke et al. 10^5 D/H = 2.527 +/- 0.050 (Tables 5 & 6)."""
+    dh_1e5 = 2.527 * ((0.02237 / omega_b) ** 1.55)
     sigma_dev = (dh_1e5 - 2.527) / 0.050
     return dh_1e5, sigma_dev
 
@@ -553,18 +554,14 @@ def solve_theta_locked_h0(
     om_phys_override: Optional[float] = None,
     p_rad_unpin: float = 0.0,
 ) -> float:
-    return float(
-        brentq(
-            lambda h0: compute_horizons_and_theta(
-                h0, seam, de_mode, alpha_w, r0_2bz, z_c,
-                wb_fixed=wb_fixed, om_phys_override=om_phys_override, p_rad_unpin=p_rad_unpin,
-            )[0]
-            - theta_target,
-            60.0,
-            82.0,
-            xtol=1.0e-7,
-        )
-    )
+    def _theta_res(h0: float) -> float:
+        th_val = compute_horizons_and_theta(
+            h0, seam, de_mode, alpha_w, r0_2bz, z_c,
+            wb_fixed=wb_fixed, om_phys_override=om_phys_override, p_rad_unpin=p_rad_unpin,
+        )[0]
+        return th_val - theta_target
+
+    return float(brentq(_theta_res, 60.0, 82.0, xtol=1.0e-7))
 
 
 # =============================================================================
@@ -604,7 +601,7 @@ def raw_transfer_sigma8_sq(
     Unnormalized primordial-A_s Poisson-inverted top-hat variance integral at R = 8 / h Mpc.
     For pre-recombination radiation-unpinning branches (p_rad_unpin > 0), evaluates scale-dependent
     g_pol(z_entry(k)) at exact causal conformal-horizon entry k * eta(z_entry) = 2*pi, reproducing
-    Sec. 7.10.5's conformal-Newtonian Boltzmann S_8,WL values (0.832 at p_c; 0.799-0.815 at k=2).
+    Sec. 7.10.5's conformal-Newtonian Boltzmann S_8,WL values (0.832-0.835 at p_c; 0.799-0.818 at k=2).
     """
     h = h0 / 100.0
     r_mpc = 8.0 / h
@@ -639,18 +636,19 @@ def raw_transfer_sigma8_sq(
     t0 = eisenstein_hu_no_wiggle_T0(k_grid, wm, wb, g_eff)
     kr = k_grid * r_mpc
     w_th = 3.0 * (np.sin(kr) - kr * np.cos(kr)) / (kr ** 3)
+    # Note: binary '*' operators kept at line ends to prevent Markdown paste corruption into '-'
     integrand = (
-        ((k_grid ** 4) / ((g_eff * wm) ** 2))
-        * ((k_grid / 0.05) ** (n_s - 1.0))
-        * (t0 ** 2)
-        * (w_th ** 2)
+        ((k_grid ** 4) / ((g_eff * wm) ** 2)) *
+        ((k_grid / 0.05) ** (n_s - 1.0)) *
+        (t0 ** 2) *
+        (w_th ** 2)
     )
     return float(simpson(integrand, x=lnk_grid))
 
 
 def solve_growth_and_s8(E2_matter_de, meta: Dict, planck_growth_ref: Optional[Dict] = None) -> Dict:
     """
-    Integrates sub-horizon linear growth ODE (Eq. 100) from a_i = 1e-3 (z = 999) to a = 1:
+    Integrates sub-horizon linear growth ODE (Sec. 7.7, Eq. 95) from a_i = 1e-3 (z = 999) to a = 1:
       D'' + [2 * Z_eff(z) + d(ln H)/d(ln a)] D' - (3/2) * [g_pol * Om_phys * a^-3 / E^2] D = 0
     and computes S_8,WL (full Eisenstein-Hu & differential growth) plus 9-point RSD chi^2.
     """
@@ -863,7 +861,7 @@ def evaluate_branch_record(
     c_1701, c_1580 = pan_eval.evaluate(Hz)
     c_cc31 = chi2_cc31(Hz)
     c_cal, dc_cal, sig_mu, sig_h0 = chi2_cepheid42_prior(h0_val)
-    sig_h0_thaw = abs(h0_val - H0_SH0ES_THAW_MID) / ERR_SH0ES
+    sig_h0_thaw = abs(h0_val - H0_SH0ES_THAW_2BZ) / ERR_SH0ES
     t0_gyr = compute_cosmic_age_gyr(Hz)
     gr = solve_growth_and_s8(E2_m, meta, pl_growth_ref)
     _, bbn_sig = bbn_deuterium_sigma(meta["wb"])
@@ -879,6 +877,7 @@ def evaluate_branch_record(
         net_dc_3014 = 0.0
         net_daic = 0.0
         net_daic_3014 = 0.0
+        net_daic_full_3014 = 0.0
     else:
         dc_dr2 = c_dr2_gc - pl_ref["c_dr2_gc"]
         dc_dr2_3014 = c_dr2_gc - CHI2_DR2_TABLE5_REF
@@ -890,6 +889,7 @@ def evaluate_branch_record(
         net_dc_3014 = dc_dr2_3014 + dc_1580 + sub_non_bp
         net_daic = net_dc + 2.0 * k_params
         net_daic_3014 = net_dc_3014 + 2.0 * k_params
+        net_daic_full_3014 = net_dc_3014 + 2.0 * (k_params + 2)
 
     return {
         "name": name,
@@ -919,6 +919,7 @@ def evaluate_branch_record(
         "net_dc_3014": net_dc_3014,
         "net_daic": net_daic,
         "net_daic_3014": net_daic_3014,
+        "net_daic_full_3014": net_daic_full_3014,
         "growth": gr,
     }
 
@@ -926,6 +927,15 @@ def evaluate_branch_record(
 def _fmt_interval(vals: List[float], fmt: str = ".2f", sep: str = r"\text{--}") -> str:
     lo, hi = min(vals), max(vals)
     s_lo, s_hi = format(lo, fmt), format(hi, fmt)
+    return s_lo if s_lo == s_hi else f"{s_lo}{sep}{s_hi}"
+
+
+def _fmt_sigma_1dec_interval(vals: List[float], sep: str = r"\text{--}") -> str:
+    """Formats 1-decimal sigma intervals while preserving non-degenerate >=0.05s brackets (e.g. 3.06-3.13 -> 3.0--3.1)."""
+    lo, hi = min(vals), max(vals)
+    s_lo, s_hi = format(lo, ".1f"), format(hi, ".1f")
+    if s_lo == s_hi and (hi - lo) >= 0.05:
+        s_lo = format(math.floor(lo * 10.0) / 10.0, ".1f")
     return s_lo if s_lo == s_hi else f"{s_lo}{sep}{s_hi}"
 
 
@@ -940,15 +950,16 @@ def _fmt_signed_to(vals: List[float], fmt: str = "+.2f") -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="VED v6.8 Full-Covariance DESI DR2 & Pantheon+SH0ES Thick/Thin/Pre-Rec Verification"
+        description="VED v6.8-v11 Full-Covariance DESI DR2 & Pantheon+SH0ES Thick/Thin/Pre-Rec Verification"
     )
     parser.add_argument(
         "--mode",
-        choices=("all", "eq134", "convex", "table5", "prerec"),
+        choices=("all", "eq134", "eq105", "convex", "table5", "prerec"),
         default="all",
         help=(
-            "Evaluation mode: 'eq134' (unified quadrature), 'convex' (S-gated Zener), "
-            "'table5' (Table 5 anchors + Pre-Rec), 'prerec' (Pre-Rec p=3 audit), or 'all'"
+            "Evaluation mode: 'eq105'/'eq134' (unified Direct-Sum Eq. 105 quadrature), "
+            "'convex' (S-gated Zener), 'table5' (Table 5 anchors + Pre-Rec), "
+            "'prerec' (Pre-Rec p=3 audit), or 'all'"
         ),
     )
     parser.add_argument("--data-dir", default="", help="Directory for cached Pantheon+ and DESI DR2 files")
@@ -979,9 +990,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     pl_growth_ref = {"d_at_0": gr_pl_std["d_at_0"], "raw_var": gr_pl_std["raw_var"]}
 
     # -------------------------------------------------------------------------
-    # SECTION A: UNIFIED THETA_*-LOCKED QUADRATURE GRID (mode=eq134, r_d^Pl = 147.09)
+    # SECTION A: UNIFIED THETA_*-LOCKED QUADRATURE GRID (mode=eq105/eq134, r_d^Pl = 147.09)
     # -------------------------------------------------------------------------
-    if args.mode in ("all", "eq134"):
+    if args.mode in ("all", "eq134", "eq105"):
         om_pl_u = 0.1430 / ((67.36 / 100.0) ** 2)
         th_pl_u, _, rd_pl_sharp_u, _, _ = compute_horizons_and_theta(
             67.36, "planck", "lcdm", z_c=1.0e6, om_planck_override=om_pl_u, wb_fixed=0.02237
@@ -998,7 +1009,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             ("Thick-Seam Zener (+z)", +1.0 * ZETA_SAT),
         )
         print("=" * 138)
-        print("SECTION A: UNIFIED THETA_*-LOCKED THICK-SEAM AUDIT (mode=eq134, r_d^Planck = 147.09 Mpc)")
+        print("SECTION A: UNIFIED THETA_*-LOCKED THICK-SEAM AUDIT (Direct-Sum Eq. 105, r_d^Planck = 147.09 Mpc)")
         print("-" * 138)
         print(
             f"{'Branch':<24} | {'w_eff(0)':>8} | {'dOm_p':>6} | {'H_fast':>6} | {'H_0':>5} | "
@@ -1064,7 +1075,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # SECTION C & D: THIN-SEAM FLOOR & TABLE 5 CANONICAL ANCHORS
     # -------------------------------------------------------------------------
     thin_records: List[Dict] = []
-    if args.mode in ("all", "eq134", "table5"):
+    if args.mode in ("all", "eq134", "eq105", "table5"):
         thin_defs = (
             ("Thin-Seam 2B Zener (r0=1)", "2bz", 1.0, None, 0),
             ("Thin-Seam 2B Zener (rI=1)", "2bz", R0_PRIMORDIAL_EQUIP, None, 0),
@@ -1128,7 +1139,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{rec_a['c_1701']:9.2f} | {rec_a['dc_1580']:+6.2f} | {net_tab9:+8.2f} | {rec_a['net_dc']:+8.2f}"
             )
 
-
         if len(thin_records) >= 3:
             r_2b_0, r_2b_i, r_el = thin_records[0], thin_records[1], thin_records[2]
             d1580_s = _fmt_signed_to([r_2b_i["dc_1580"], r_2b_0["dc_1580"]], "+.2f")
@@ -1136,10 +1146,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             net_2b_s = _fmt_signed_to([r_2b_0["net_dc_3014"], r_2b_i["net_dc_3014"]], "+.2f")
             sub_2b_s = _fmt_signed_to([r_2b_i["sub_non_bp"], r_2b_0["sub_non_bp"]], "+.2f")
             print("\n" + "=" * 138)
-            print("V4-FORMATTED LATEX SNIPPET FOR TABLE 5 (PART I ROWS 5-6: THIN-SEAM FLOOR, k=0):")
+            print("V6.8-V11 LATEX SNIPPET FOR TABLE 5 (PART I ROWS 5-6: THIN-SEAM FLOOR, k=0):")
             print("-" * 138)
             print(
-                r"\shortstack[l]{\textbf{Thin-Seam 2B Zener}\\\textbf{($[r_{\text{I}}\!=\!1, r_0\!=\!1]$)}} & "
+                r"\shortstack[l]{\textbf{Thin-Seam 2B Zener}\\\textbf{($[r_{\text{I}}\!=\!1, r_0\!=\!1],\ k\!=\!0$)}} & "
                 r"\shortstack{\textbf{$-0.931$}\\\textbf{to $-0.922$}} & "
                 r"\shortstack{\textbf{$66.46\text{--}$}\\\textbf{$66.33$}} & "
                 r"\shortstack{\textbf{$149.10\text{--}$}\\\textbf{$149.29$}} & "
@@ -1147,10 +1157,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 r"\shortstack{\textbf{$9.82\text{--}9.18$}\\\textbf{$(-20.32$}\\\textbf{$\text{to }{-20.96})$}} & "
                 rf"\shortstack{{\textbf{{${d1580_s}$}}\\\textbf{{$[{c1701_s}]$}}}} & "
                 r"\shortstack{\textbf{$0.793\text{--}$}\\\textbf{$0.791$}} & "
-                rf"\shortstack{{\textbf{{${net_2b_s}$}}\\\textbf{{(PR4/ISW Viable;}}\\\textbf{{$6.3\sigma\text{{--}}6.5\sigma$ SH0ES)}}}} \\[0.35em]"
+                rf"\shortstack{{\textbf{{${net_2b_s}$}}\\\textbf{{(PR4/ISW Viable;}}\\\textbf{{$6.3\sigma\text{{--}}6.5\sigma$ SH0ES)}}}} \\[0.3em]"
             )
             print(
-                r"\shortstack[l]{\textbf{Thin-Seam Pure}\\\textbf{Elastic ($w \equiv -1$)}} & "
+                r"\shortstack[l]{\textbf{Thin-Seam Pure}\\\textbf{Elastic ($w \equiv -1,\ k\!=\!0$)}} & "
                 r"\textbf{$-1.0000$} & $67.47\!\to\!67.47$ & \textbf{$147.55$} & "
                 r"\shortstack{\textbf{$0.1419,\ 0.02215$}\\\textbf{$[+0.79\sigma]$}} & "
                 r"\shortstack{\textbf{$23.23$}\\\textbf{$(-6.91)$}} & "
@@ -1210,53 +1220,64 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"{rec_p['sig_h0_thaw']:4.2f}s"
             )
 
-        # Group k=1 (Om=p_c, [r_I=1, r_0=1]) and k=2 (Om in [0.295, 0.303], [r_I=1, r_0=1]) for v4 Table 5 LaTeX
+        # Group k=1 (Om=p_c, [r_I=1, r_0=1]) and k=2 (Om in [0.295, 0.303], [r_I=1, r_0=1]) for v6.8-v11 Table 5 LaTeX
         k1_recs = prerec_records[0:2]
         k2_recs = prerec_records[2:6]
 
-        def build_v4_prerec_latex_row(label_top: str, label_bot: str, recs: List[Dict]) -> str:
-            h0_s = _fmt_interval([r["meta"]["h0"] for r in recs], ".2f")
-            rd_s = _fmt_interval([r["rd"] for r in recs], ".2f")
+        def build_v11_prerec_latex_row(label_top: str, label_bot: str, recs: List[Dict]) -> str:
+            h0_lo, h0_hi = format(min(r["meta"]["h0"] for r in recs), ".2f"), format(max(r["meta"]["h0"] for r in recs), ".2f")
+            rd_lo, rd_hi = format(min(r["rd"] for r in recs), ".2f"), format(max(r["rd"] for r in recs), ".2f")
             wm_s = _fmt_interval([r["meta"]["wm"] for r in recs], ".4f")
             dr2_s = _fmt_interval([r["c_dr2_gc"] for r in recs], ".2f")
-            ddr2_s = _fmt_signed_to([r["dc_dr2_3014"] for r in recs], "+.2f")
+            ddr2_lo, ddr2_hi = format(min(r["dc_dr2_3014"] for r in recs), "+.2f"), format(max(r["dc_dr2_3014"] for r in recs), "+.2f")
+            ddr2_hi_b = f"{{{ddr2_hi}}}" if ddr2_hi.startswith("-") else ddr2_hi
             d1580_s = _fmt_signed_to([r["dc_1580"] for r in recs], "+.2f")
             c1701_s = _fmt_interval([r["c_1701"] for r in recs], ".0f")
-            s8_s = _fmt_interval([r["growth"]["s8_eh"] for r in recs], ".3f")
+            s8_lo, s8_hi = format(min(r["growth"]["s8_eh"] for r in recs), ".3f"), format(max(r["growth"]["s8_eh"] for r in recs), ".3f")
             net_s = _fmt_signed_to([r["net_dc_3014"] for r in recs], "+.2f")
-            aic_s = _fmt_signed_to([r["net_daic_3014"] for r in recs], "+.2f")
-            sh_s = _fmt_interval([r["sig_h0_thaw"] for r in recs], ".1f")
+            aic_s = _fmt_signed_to([r["net_daic_3014"] for r in recs], "+.1f")
+            sh_s = _fmt_sigma_1dec_interval([r["sig_h0_thaw"] for r in recs])
             return (
                 rf"\shortstack[l]{{\textbf{{{label_top}}}\\\textbf{{{label_bot}}}}} & "
                 r"\shortstack{\textbf{$-0.931$}\\\textbf{to $-0.922$}} & "
-                rf"\textbf{{${h0_s}$}} & "
-                rf"\textbf{{${rd_s}$}} & "
+                rf"\shortstack{{\textbf{{${h0_lo}\text{{--}}$}}\\\textbf{{${h0_hi}$}}}} & "
+                rf"\shortstack{{\textbf{{${rd_lo}\text{{--}}$}}\\\textbf{{${rd_hi}$}}}} & "
                 rf"\shortstack{{\textbf{{${wm_s},$}}\\\textbf{{$0.02237\ [0.0\sigma]$}}}} & "
-                rf"\shortstack{{\textbf{{${dr2_s}$}}\\\textbf{{$( {ddr2_s} )$}}}} & "
+                rf"\shortstack{{\textbf{{${dr2_s}$}}\\\textbf{{$({ddr2_lo}$}}\\\textbf{{$\text{{to }}{ddr2_hi_b})$}}}} & "
                 rf"\shortstack{{\textbf{{${d1580_s}$}}\\\textbf{{$[{c1701_s}]$}}}} & "
-                rf"\textbf{{${s8_s}$}} & "
-                rf"\shortstack{{\textbf{{${net_s}$ [${aic_s}$ AIC]}}\\\textbf{{(Boltz./ISW Viable; ${sh_s}\sigma$ SH0ES)}}}}"
+                rf"\shortstack{{\textbf{{${s8_lo}\text{{--}}$}}\\\textbf{{${s8_hi}$}}}} & "
+                rf"\shortstack{{\textbf{{${net_s}$}}\\\textbf{{[${aic_s}$ AIC]}}\\\textbf{{(Boltz./ISW; ${sh_s}\sigma$)}}}}"
             )
 
         print("\n" + "=" * 150)
-        print("V4-FORMATTED MULTI-LINE LATEX ROWS FOR TABLE 5 (PART II: PRE-RECOMBINATION TRIPLE-JUNCTION p=3):")
+        print("V6.8-V11 MULTI-LINE LATEX ROWS FOR TABLE 5 (PART II: PRE-RECOMBINATION TRIPLE-JUNCTION p=3):")
         print("-" * 150)
         print(r"\midrule")
         print(
             r"\multicolumn{9}{l}{\textit{II. Pre-Recombination Triple-Junction Unpinning Diagnostic "
-            r"($p = 3,\ [r_{\text{I}}\!=\!1, r_0\!=\!1],\ f_b \le \zeta_{\text{sat}}$; Sec.~\ref{sec:boltzmann_rad_dipole})$^\ddagger$}} \\"
+            r"($p = 3,\ [r_{\text{I}}\!=\!1, r_0\!=\!1],\ f_b \le \zeta_{\text{sat}}$; Sec.~\ref{sec:boltzmann_rad_dipole})$^\ddagger$}} \\[0.15em]"
         )
-        print(build_v4_prerec_latex_row("Pre-Rec $p=3$ 2B Zener", r"($k = 1,\ \Omega_{m,0} = p_c$)$^\ddagger$", k1_recs) + r" \\[0.35em]")
-        print(build_v4_prerec_latex_row("Pre-Rec $p=3$ 2B Zener", r"($k = 2,\ \Omega_{m,0} \in [0.295, 0.303]$)$^\ddagger$", k2_recs) + r" \\")
+        print(build_v11_prerec_latex_row(r"Pre-Rec $p\!=\!3$ 2B Zener", r"($k\!=\!1,\ \Omega_{m,0}\!=\!p_c$)$^\ddagger$", k1_recs) + r" \\[0.3em]")
+        print(build_v11_prerec_latex_row(r"Pre-Rec $p\!=\!3$ 2B Zener", r"($k\!=\!2,\ \Omega_{m,0}\!\in\![0.295,0.303]$)$^\ddagger$", k2_recs) + r" \\")
+        t4_k1 = _fmt_interval([r["c_dr2_t4"] for r in k1_recs], ".2f")
+        t4_k2 = _fmt_interval([r["c_dr2_t4"] for r in k2_recs], ".2f")
+        aic_full_k1 = _fmt_signed_to([r["net_daic_full_3014"] for r in k1_recs], "+.1f")
+        aic_full_k2 = _fmt_signed_to([r["net_daic_full_3014"] for r in k2_recs], "+.1f")
         sub_k1 = _fmt_signed_to([r["sub_non_bp"] for r in k1_recs], "+.2f")
         sub_k2 = _fmt_signed_to([r["sub_non_bp"] for r in k2_recs], "+.2f")
         live_k1 = _fmt_signed_to([r["net_dc"] for r in k1_recs], "+.2f")
         live_k2 = _fmt_signed_to([r["net_dc"] for r in k2_recs], "+.2f")
+        sh_th_k1 = _fmt_sigma_1dec_interval([r["sig_h0_thaw"] for r in k1_recs])
+        sh_th_k2 = _fmt_sigma_1dec_interval([r["sig_h0_thaw"] for r in k2_recs])
+        sh_lin_k1 = _fmt_sigma_1dec_interval([r["sig_h0"] for r in k1_recs])
+        sh_lin_k2 = _fmt_sigma_1dec_interval([r["sig_h0"] for r in k2_recs])
         print(
-            f"% Footnote '\\ddagger' sub-totals: [Cepheid_42 + CC_31 + RSD_9] = ${sub_k1}$ (p=3, k=1) and ${sub_k2}$ (p=3, k=2); "
-            f"live Om_Pl=0.3153 (29.91 DR2 ref) Net dChi2 = ${live_k1}$ (k=1) and ${live_k2}$ (k=2). "
-            r"Requires non-adiabatic perturbation stress closure ($\hat{c}_{s,\text{pol}}^2 = 1/3 \neq c_{a,\text{pol}}^2$) "
-            r"and dedicated \texttt{CLASS}/\texttt{CAMB} PR4 MCMC (Sec.~\ref{sec:boltzmann_rad_dipole})."
+            f"% Footnote '\\ddagger': Table IV DR2 chi^2 = ${t4_k1}$ (k=1) and ${t4_k2}$ (k=2); "
+            f"k_full = k+2 dAIC_full = ${aic_full_k1}$ (k=1) and ${aic_full_k2}$ (k=2); "
+            f"[Cepheid_42 + CC_31 + RSD_9] = ${sub_k1}$ (k=1) and ${sub_k2}$ (k=2); "
+            f"live Om_Pl=0.3153 (29.91 DR2 ref) Net dChi2 = ${live_k1}$ (k=1) and ${live_k2}$ (k=2); "
+            f"SH0ES = ${sh_th_k1}\\sigma$ / ${sh_th_k2}\\sigma$ vs. 2BZ Rung-3 thawing 72.88+-1.04 "
+            f"(or ${sh_lin_k1}\\sigma$ / ${sh_lin_k2}\\sigma$ vs. linear 73.04+-1.04)."
         )
         print("=" * 150)
 
