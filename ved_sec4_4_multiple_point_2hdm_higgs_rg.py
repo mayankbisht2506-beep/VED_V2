@@ -772,7 +772,7 @@ def run_multiple_point_higgs_audit():
     dlam_reh_max = max(abs(min_reh_1e13 - min_base_pv), abs(min_reh_1e12 - min_base_pv))
     assert dlam_snu < 1.0e-7 and dlam_reh_max < 3.0e-4
 
-    print("[1. Pure 2-Loop SM vs. Effective Cross-Quartic Tangency & High-Scale Thresholds (Sec. 4.4, Eq. 46)]")
+    print("[1. Pure 2-Loop SM vs. Effective Cross-Quartic Tangency & High-Scale Thresholds (Sec. 4.4, Eq. 44)]")
     print(
         f"    Pure 2-Loop SM (M_H = 125.25 GeV): crosses 0 at {mu_zero_sm:.2e} GeV | min(lambda_SM) = {min_sm:.4f} "
         f"| SM tangency M_H = {mh_sm_tang:.2f} GeV (Buttazzo Eq.58: {mh_sm_b58:.2f} GeV)"
