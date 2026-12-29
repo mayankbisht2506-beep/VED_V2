@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Uncomment the line below if running in Google Colab / Jupyter
-!pip install -q numpy scipy matplotlib
+# !pip install -q numpy scipy matplotlib
 
 import sys
 sys.dont_write_bytecode = True
@@ -15,33 +15,35 @@ from scipy.optimize import brentq, minimize_scalar
 # VACUUM ELASTODYNAMICS: SECTION 4.4 MULTIPLE-POINT 2HDM+a+DM HIGGS RG
 # Dedicated Standalone Validation Module (Canonical Repo Name:
 #   ved_sec4_4_multiple_point_2hdm_higgs_rg.py)
-# Synchronized with main_updated_v6_8-v9.tex:
+# Synchronized with main_updated_v6_8-v10.tex (with exact -12*lambda*y_t^3 2-loop SM RGE):
 #   1) Sec. 4.2 (Eqs. 42-43) & Sec. 4.4 (Eqs. 45-46): Two-Doublet Multiple-Point
 #      Vacuum Tangency (min_{|H1|^2+|H2|^2=1} V_4(mu_crit) = 0,
 #      d(min V_4)/d ln mu|_{mu_crit} = 0, V_4(H1, H2; mu <= M_P) >= 0) at Observed
 #      Higgs Pole Mass M_{H,pole} = 125.25 +- 0.17 GeV, plus High-Scale Co-Genesis
 #      (S_nu, Phi_{reh,1,2}) Threshold Stability (|Delta lambda_H| < 3e-4; S_nu < 1e-7)
-#   2) Pure 2-Loop SM Baseline (Buttazzo et al. 2013 + 4-Loop QCD Delta y_t):
-#      Instability above ~3.40e10 GeV (min lambda_SM = -0.0112) vs. SM Tangency
-#      M_{H,pole}^SM = 128.81 GeV, lowered by eta_{A,B} + H_2 EW running to 126.51 GeV
-#      (eta_{A,B} alone: 126.75 GeV)
+#   2) Pure 2-Loop SM Baseline (Buttazzo et al. 2013 App. B.4 + 4-Loop QCD Delta y_t):
+#      Instability above ~3.72e10 GeV (min lambda_SM = -0.0110) vs. SM Tangency
+#      M_{H,pole}^SM = 128.73 GeV, lowered by eta_{A,B} + H_2 EW running to 126.45 GeV
+#      (eta_{A,B} alone: 126.69 GeV)
 #   3) Exact Z_2-Symmetric Cross-Quartic Benchmark (Z_6 = Z_7 === 0 across [M_Phi, M_P],
-#      custodial (Z_3, Z_4, Z_5) = (0.0905, -0.035, -0.035)):
+#      custodial (Z_3, Z_4, Z_5) = (0.0877, -0.035, -0.035)):
 #      Single-ray & continuous 3D (theta, rho in [0, 1], phi) all-ray BFB positivity
-#      right at lambda_H(mu_crit) = 0 (mu_crit = 2.01e14 GeV, RMS <lam_eff> = 0.164,
-#      lambda_H(M_P) = +0.0046 > 0, Z_3(mu_crit) = +0.127, Z_3+Z_4-|Z_5| = +0.091)
+#      right at lambda_H(mu_crit) = 0 (mu_crit = 2.16e14 GeV, RMS <lam_eff> = 0.160,
+#      lambda_H(M_P) = +0.0045 > 0, Z_3(mu_crit) = +0.124, Z_3+Z_4-|Z_5| = +0.088)
 #   4) Coupled 12-Parameter Soft-Z_2 Aligned-2HDM+DM Window zeta_u in [0.50, 0.75]:
 #      a) Exact SO(2)_H basis-covariance (< 10^-14), all-step 36-channel Ginzburg-Ivanov
-#         2->2 S-matrix unitarity (max|Lambda_36ch| <= 2.08-2.15 << 8*pi), and strictly
+#         2->2 S-matrix unitarity (max|Lambda_36ch| <= 2.12-2.17 << 8*pi), and strictly
 #         positive Barroso-Ferreira-Ivanov-Santos global-minimum discriminant D > 0
-#      b) Continuous 3D-cone interior UV tangency across BOTH hybrid (2-loop SM + 1-loop
-#         2HDM) and full Type-I 2-loop y_u schemes (Z_6 in [+0.092, +0.139],
-#         |cos(beta-alpha)| in [1.21, 1.83]e-3, |M_{H^0} - M_{H^+}| <= 0.68-0.77 GeV,
-#         mu_crit in [3.5e15, 8.7e18] GeV: sub-Delta_PV on zeta_u in [0.50, 0.72] and
-#         Planck-slab lattice threshold matching above Delta_PV = 0.5 M_P ~ 6.10e18 GeV)
+#      b) Continuous 3D-cone interior UV tangency across BOTH paired hybrid (2-loop SM +
+#         1-loop 2HDM) and full Type-I 2-loop y_u schemes (Z_6 in [+0.090, +0.139],
+#         |cos(beta-alpha)| in [1.18, 1.83]e-3, |M_{H^0} - M_{H^+}| <= 0.64-0.72 GeV,
+#         mu_crit in [2.4e15, 7.5e18] GeV: strictly sub-Delta_PV on zeta_u in [0.50, 0.72]
+#         in both schemes, transitioning above Delta_PV = 0.5 M_P ~ 6.10e18 GeV onto
+#         Planck-slab lattice threshold matching)
 #      c) Twisted-custodial a_0-A^0 portal mixing (m_{A^0,int} = m_{H^+} in [2.14, 2.26] TeV,
-#         physical m_a = 2.07 TeV, m_A in [2.15, 2.30] TeV, |Delta T_oblique| << 4e-4)
-#         and zeta_u -> 1.0 (-12 y_{t,2}^4) coupled-quartic breakdown
+#         physical m_a = 2.07 TeV, bare m_{a_0} in [2.08, 2.11] TeV, m_A in [2.15, 2.30] TeV,
+#         full 4-corner |Delta T_oblique| <= 2.0e-5 << 4e-4) and zeta_u -> 1.0 (-12 y_{t,2}^4)
+#         coupled-quartic breakdown
 #   5) Decoupled 1-Loop 2HDM+a Singlet Twist-Pseudoscalar RG Audit (lambda_{P1,2} = 0,
 #      N_D = 4 Dirac DM states): all-scale perturbativity and unitarity-bounded positivity
 #      tilde_lambda_a(mu) in [0, 8*pi/3] up to M_P across y_5(2 TeV) in [0.38, 0.44]
@@ -49,7 +51,7 @@ from scipy.optimize import brentq, minimize_scalar
 #      y_5 = 0.42; Gamma(a -> DM DMbar) = 10.8-13.2 GeV), vs. y_5 = 1.15 Landau pole at ~7.1e5 GeV
 # =============================================================================
 
-# --- 1. PHYSICAL SCALE, CUTOFF & PORTAL ANCHORS (SECS. 1.2, 4.4, 6.7 & 9.15) ---
+# --- 1. PHYSICAL SCALE, CUTOFF & PORTAL ANCHORS (SECS. 1.2, 4.4, 6.7 & 9.14) ---
 M_PL_GEV = 1.220890e19           # Unreduced Planck cutoff M_P [GeV]
 DELTA_PV_GEV = 0.5 * M_PL_GEV    # Sub-Planckian Pauli-Villars EFT cutoff Delta_PV = 0.5 M_P [GeV]
 
@@ -72,7 +74,7 @@ M_PHIREH_BENCH_GEV = 1.0e13      # Benchmark orthogonal family-plane Phi_{reh,1,
 M_T_POLE_GEV = 172.7             # Top-quark pole mass m_t [GeV]
 M_H_POLE_OBS = 125.25            # Observed Higgs pole mass [GeV]
 M_H_POLE_ERR = 0.17              # PDG Higgs pole uncertainty [GeV]
-M_W_POLE_GEV = 80.360            # W-boson pole mass [GeV]
+M_W_POLE_GEV = 80.360            # W-boson pole mass [GeV] (Buttazzo Eq. 57 uses 80.384 ref)
 M_Z_POLE_GEV = 91.1876           # Z-boson pole mass [GeV]
 ALPHA_EM_MZ_INV = 127.90         # MS-bar electromagnetic inverse coupling at M_Z
 V_EW_GEV = 246.22                # Electroweak VEV v [GeV]
@@ -106,13 +108,13 @@ def sm_initial_couplings_at_mt(
 ):
     """
     MS-bar couplings (g3, g2, g1, y_t, lambda_H) at mu = m_t = 172.7 GeV in convention
-    M_{H,tree}^2 = 2 lambda_H v^2 = Z_1 v^2.
+    M_{H,tree}^2 = 2 lambda_H v^2 = Z_1 v^2 (evaluated at Buttazzo Eq. 57's EW reference).
       1) yt_scheme="qcd4_v68" (default; aliases "qcd4_v62", "qcd3_v62"): incorporates the
          4-loop O(alpha_s^4) QCD pole-to-MSbar shift (Delta y_t ~ -0.00080, Marquard et al. 2015)
          relative to Buttazzo et al. (2013), giving y_t(172.7) = 0.93274 at alpha_s(M_Z) = 0.1180
-         (reproducing M_H^SM = 128.81 GeV and M_H^{DM+H2} = 126.51 GeV).
+         (reproducing M_H^SM = 128.73 GeV and M_H^{DM+H2} = 126.45 GeV).
       2) yt_scheme="buttazzo_eq58": 3-loop QCD + 1-loop EW polynomial of Buttazzo et al.
-         (JHEP 12 (2013) 089) Eq. (58), giving y_t(172.7) = 0.93354.
+         (JHEP 12 (2013) 089) Eq. (58), giving y_t(172.7) = 0.93358.
     """
     dt = m_t_pole - 173.34
     dh = M_H_pole - 125.15
@@ -132,9 +134,10 @@ def sm_initial_couplings_at_mt(
 
 def sm_2loop_betas(g3, g2, g1, yt, lam, act_dm=False, act_h2=False, delta_b2=0.0, delta_b1=0.0):
     """
-    2-loop Standard Model beta functions supplemented above M_0 by vector-like Dirac DM
-    doublets eta_{A,B} (Delta b_2 = +4/3, Delta b_1^GUT = +4/5), above M_Phi by H_2
-    (Delta b_2 = +1/6, Delta b_1^GUT = +1/10), and optional UV thresholds (delta_b2, delta_b1).
+    2-loop Standard Model beta functions (Buttazzo et al. 2013 App. B.4 / Machacek & Vaughn 1984-1985)
+    supplemented above M_0 by vector-like Dirac DM doublets eta_{A,B} (Delta b_2 = +4/3,
+    Delta b_1^GUT = +4/5), above M_Phi by H_2 (Delta b_2 = +1/6, Delta b_1^GUT = +1/10),
+    and optional UV thresholds (delta_b2, delta_b1).
     """
     k1 = 1.0 / (16.0 * (np.pi**2))
     k2 = k1**2
@@ -148,7 +151,7 @@ def sm_2loop_betas(g3, g2, g1, yt, lam, act_dm=False, act_h2=False, delta_b2=0.0
 
     byt_2l = (
         (-12.0) * yt**4 +
-        (yt**2) * (6.0 * lam + 36.0 * g3**2 + (225.0 / 16.0) * g2**2 + (393.0 / 80.0) * g1**2) +
+        (yt**2) * ((-12.0) * lam + 36.0 * g3**2 + (225.0 / 16.0) * g2**2 + (393.0 / 80.0) * g1**2) +
         6.0 * lam**2 - 108.0 * g3**4 - 5.75 * g2**4 + (1187.0 / 600.0) * g1**4 +
         9.0 * (g3**2) * (g2**2) + (19.0 / 15.0) * (g3**2) * (g1**2) - 0.45 * (g2**2) * (g1**2)
     )
@@ -299,6 +302,8 @@ def barroso_global_minimum_discriminant(zeta_u, L1, L2, L3, L4, L5, M_Phi_gev=M_
     m22_sq = (m12_sq / tb) - 0.5 * (v_ew**2) * (L2 * (s**2) + L345 * (c**2))
     k = (L1 / L2) ** 0.25
     return float(m12_sq * (m11_sq - (k**2) * m22_sq) * (tb - k))
+
+
 # --- 4. ALGEBRAIC SELF-TESTS, EXACT DISK+CONTINUOUS 3D BFB, 12-PARAM & 2HDM+a SOLVERS ---
 
 def verify_so2_higgs_basis_covariance(theta_rot=0.613):
@@ -479,6 +484,7 @@ def evolve_coupled_12param_2hdm(
     lam5_in=0.0,
     lam7_in=0.0,
     M_H_pole=M_H_POLE_OBS,
+    M_0_gev=M_0_BENCH_GEV,
     M_Phi_gev=M_PHI_BENCH_GEV,
     wf_convention="so2_exact",
     yukawa_scheme="hybrid_2l",
@@ -488,7 +494,9 @@ def evolve_coupled_12param_2hdm(
 ):
     """
     Integrates the coupled 12-parameter aligned-2HDM+DM RGEs from M_Phi to M_P,
-    matched onto 2-loop SM+DM running across [m_t, M_Phi].
+    matched in unbroken d=4 MS-bar (Z1(M_Phi) = 2*lambda_SM(M_Phi); broken-phase tree-level
+    doublet seesaw shift Delta lambda_H^tree ~ +(0.6-1.3)e-4 corresponds to Delta m_h ~ 0.03-0.06 GeV)
+    onto 2-loop SM+DM running across [m_t, M_Phi].
       - yukawa_scheme="1loop" (or yukawa_loop_order=1): 1-loop aligned Yukawa running
       - yukawa_scheme="hybrid_2l" (or yukawa_loop_order=2): 2-loop SM y_1 + 1-loop 2HDM threshold
       - yukawa_scheme="type1_2l": full Type-I 2-loop y_u = sqrt(y_1^2 + y_2^2) running in weak-basis L2(mu)
@@ -497,7 +505,7 @@ def evolve_coupled_12param_2hdm(
         yukawa_scheme = "1loop" if yukawa_loop_order == 1 else "hybrid_2l"
 
     sol_low = solve_ivp(
-        lambda t, y: sm_2loop_betas(*y, act_dm=(np.exp(t) >= M_0_BENCH_GEV), act_h2=False),
+        lambda t, y: sm_2loop_betas(*y, act_dm=(np.exp(t) >= M_0_gev), act_h2=False),
         (np.log(M_T_POLE_GEV), np.log(M_Phi_gev)),
         list(sm_initial_couplings_at_mt(M_H_pole)),
         t_eval=np.linspace(np.log(M_T_POLE_GEV), np.log(M_Phi_gev), 400),
@@ -647,7 +655,7 @@ def exact_custodial_spectrum_and_oblique_T(Z_mphi, M_Phi_gev=M_PHI_BENCH_GEV, m_
     }
 
 
-def audit_2hdm_plus_a_singlet_rg(y5_window=(0.38, 0.42, 0.44), mu_ref_gev=MU_PORTAL_REF_GEV):
+def audit_2hdm_plus_a_singlet_rg(y5_window=(0.38, 0.386, 0.40, 0.42, 0.44), mu_ref_gev=MU_PORTAL_REF_GEV):
     """
     Audits the decoupled (lambda_{P1,2} = 0) 1-loop 2HDM+a singlet pseudoscalar RGEs (Sec. 4.4):
       16*pi^2 beta_{y_5} = y_5 [11 y_5^2 - (9/2) g_2^2 - (3/2) g_Y^2]
@@ -683,7 +691,7 @@ def audit_2hdm_plus_a_singlet_rg(y5_window=(0.38, 0.42, 0.44), mu_ref_gev=MU_POR
 
     brackets = {}
     for y5_0 in y5_window:
-        la_min = brentq(lambda la: float(np.min(_run_a(y5_0, la).y[6])), 0.04, 0.22)
+        la_min = brentq(lambda la: float(np.min(_run_a(y5_0, la).y[6])), 0.04, 0.17)
         la_max = brentq(
             lambda la: -10.0 if len(_run_a(y5_0, la).t_events[0]) > 0 else unitarity_cap - float(np.max(_run_a(y5_0, la).y[6])),
             la_min, 0.30,
@@ -726,16 +734,21 @@ def audit_2hdm_plus_a_singlet_rg(y5_window=(0.38, 0.42, 0.44), mu_ref_gev=MU_POR
         "gamma_dm_mixed": (gam_lo, gam_hi),
         "gamma_dm_unmixed": (gam_unmixed_lo, gam_unmixed_hi),
     }
+
+
 # --- 5. MAIN 5-STAGE AUDIT EXECUTION & TWO-PANEL PUBLICATION FIGURE ---
 
 def run_multiple_point_higgs_audit():
     print("=" * 100)
-    print("VACUUM ELASTODYNAMICS (v6.8-v9): MULTIPLE-POINT 2HDM+a+DM HIGGS RG SUITE (SEC. 4.4)")
+    print("VACUUM ELASTODYNAMICS (v6.8-v10): MULTIPLE-POINT 2HDM+a+DM HIGGS RG SUITE (SEC. 4.4)")
     print("=" * 100)
 
     # Stage 1. Pure 2-Loop SM vs. Effective Cross-Quartic & High-Scale Co-Genesis Thresholds (Eq. 46)
     min_sm, _, _, sol_sm_125 = evolve_effective_quartic(M_H_POLE_OBS, False, False, 0.0)
-    mu_zero_sm = float(np.exp(sol_sm_125.t[np.where(sol_sm_125.y[4] < 0.0)[0][0]]))
+    i_neg = int(np.where(sol_sm_125.y[4] < 0.0)[0][0])
+    l_prev, l_curr = float(sol_sm_125.y[4, i_neg - 1]), float(sol_sm_125.y[4, i_neg])
+    t_zero = float(sol_sm_125.t[i_neg - 1] + (0.0 - l_prev) / (l_curr - l_prev) * (sol_sm_125.t[i_neg] - sol_sm_125.t[i_neg - 1]))
+    mu_zero_sm = float(np.exp(t_zero))
     mh_sm_tang = brentq(lambda mh: evolve_effective_quartic(mh, False, False, 0.0)[0], 127.0, 130.0)
     mh_sm_b58 = brentq(lambda mh: evolve_effective_quartic(mh, False, False, 0.0, yt_scheme="buttazzo_eq58")[0], 127.5, 130.5)
 
@@ -747,6 +760,7 @@ def run_multiple_point_higgs_audit():
     le_12508 = brentq(lambda le: evolve_effective_quartic(125.25 - M_H_POLE_ERR, True, True, le)[0], 0.02, 0.30)
     le_12542 = brentq(lambda le: evolve_effective_quartic(125.25 + M_H_POLE_ERR, True, True, le)[0], 0.02, 0.30)
     min_base, mu_crit_smz, lam_mp_smz, _ = evolve_effective_quartic(125.25, True, True, le_12525)
+    min_base_pv = evolve_effective_quartic(125.25, True, True, le_12525, mu_max_gev=DELTA_PV_GEV)[0]
 
     le_m0_min = brentq(lambda le: evolve_effective_quartic(125.25, True, True, le, M_0_gev=M_0_MIN_GEV)[0], 0.02, 0.30)
     le_m0_max = brentq(lambda le: evolve_effective_quartic(125.25, True, True, le, M_0_gev=M_0_MAX_GEV)[0], 0.02, 0.30)
@@ -754,18 +768,18 @@ def run_multiple_point_higgs_audit():
     min_snu = evolve_effective_quartic(125.25, True, True, le_12525, act_snu=True, mu_max_gev=DELTA_PV_GEV)[0]
     min_reh_1e13 = evolve_effective_quartic(125.25, True, True, le_12525, act_snu=True, act_phireh=True, M_phireh_gev=M_PHIREH_BENCH_GEV, mu_max_gev=DELTA_PV_GEV)[0]
     min_reh_1e12 = evolve_effective_quartic(125.25, True, True, le_12525, act_snu=True, act_phireh=True, M_phireh_gev=M_PHIREH_MIN_GEV, mu_max_gev=DELTA_PV_GEV)[0]
-    dlam_snu = abs(min_snu - min_base)
-    dlam_reh_max = max(abs(min_reh_1e13 - min_base), abs(min_reh_1e12 - min_base))
+    dlam_snu = abs(min_snu - min_base_pv)
+    dlam_reh_max = max(abs(min_reh_1e13 - min_base_pv), abs(min_reh_1e12 - min_base_pv))
     assert dlam_snu < 1.0e-7 and dlam_reh_max < 3.0e-4
 
     print("[1. Pure 2-Loop SM vs. Effective Cross-Quartic Tangency & High-Scale Thresholds (Sec. 4.4, Eq. 46)]")
     print(
         f"    Pure 2-Loop SM (M_H = 125.25 GeV): crosses 0 at {mu_zero_sm:.2e} GeV | min(lambda_SM) = {min_sm:.4f} "
-        f"| SM tangency M_H = {mh_sm_tang:.2f} GeV (Buttazzo Eq.58: {mh_sm_b58:.2f}; Paper: 128.8 GeV)"
+        f"| SM tangency M_H = {mh_sm_tang:.2f} GeV (Buttazzo Eq.58: {mh_sm_b58:.2f} GeV)"
     )
     print(
         f"    VED Electroweak Gauge Running:     eta_A,B + H_2 lowers tangency M_H to {mh_dm_h2:.2f} GeV "
-        f"(eta_A,B alone: {mh_dm_only:.2f} GeV; Paper: 126.51 / 126.75 GeV)"
+        f"(eta_A,B alone: {mh_dm_only:.2f} GeV)"
     )
     print(
         f"    Effective Cross-Quartic Match:     lambda_eff,2HDM = {le_12525:.3f} at 125.25 GeV "
@@ -789,7 +803,7 @@ def run_multiple_point_higgs_audit():
     )
     print(
         f"    Tangency, RMS & Planck Recovery:   mu_crit = {r_z2_cust['mu_crit_high']:.2e} GeV | RMS <lam_eff> = {r_z2_cust['lam_eff_rms']:.3f} | "
-        f"lambda_H(M_P) = {r_z2_cust['lam1_MP']:+.4f} > 0 (Paper: 2.01e14 GeV, 0.164, +0.0046)"
+        f"lambda_H(M_P) = {r_z2_cust['lam1_MP']:+.4f} > 0"
     )
     print(
         f"    Continuous 3D BFB & Unitarity:     min_3D V_4(mu_crit) = {r_z2_cust['ray_min_at_crit']:+.2e} | "
@@ -801,12 +815,11 @@ def run_multiple_point_higgs_audit():
     )
     print("-" * 100)
 
-    # Stage 3. Coupled 12-Parameter Soft-Z_2 Window zeta_u in [0.50, 0.75] (Hybrid & Full Type-I 2-Loop y_u)
+    # Stage 3. Coupled 12-Parameter Soft-Z_2 Window zeta_u in [0.50, 0.75] (Paired Hybrid & Full Type-I 2-Loop y_u)
     so2_res = verify_so2_higgs_basis_covariance()
     smat36_res = verify_smatrix_36channel_completeness()
     assert so2_res < 1.0e-13 and smat36_res < 1.0e-13
 
-    res_1l_50 = evolve_coupled_12param_2hdm(0.50, -0.075, lam2_in=0.11, lam3_in=0.12, yukawa_scheme="1loop")
     res_1l_75 = evolve_coupled_12param_2hdm(0.75, -0.150, lam2_in=0.15, lam3_in=0.14, yukawa_scheme="1loop")
 
     Z1_mphi = r_z2_cust["Z1_mphi"]
@@ -832,64 +845,73 @@ def run_multiple_point_higgs_audit():
         out["spec"] = exact_custodial_spectrum_and_oblique_T(Zv)
         return out
 
-    # Hybrid (2-loop SM + 1-loop 2HDM threshold) across zeta_u = 0.50, 0.70, 0.72, 0.75 (plus linear-L4 0.75 slab slice)
+    # Paired Hybrid (2-loop SM + 1-loop 2HDM threshold) across zeta_u = 0.50, 0.70, 0.72, 0.75 (plus 0.75 Planck-slab slice)
     rc_50 = solve_soft_z2_point(0.50, 0.230, -0.146, -0.146, 0.280, 0.296, "hybrid_2l")
-    rc_70 = solve_soft_z2_point(0.70, 0.240, -0.170, -0.170, 0.435, 0.465, "hybrid_2l")
-    rc_72 = solve_soft_z2_point(0.72, 0.240, -0.173, -0.173, 0.455, 0.482, "hybrid_2l")
+    rc_70 = solve_soft_z2_point(0.70, 0.240, -0.172, -0.172, 0.435, 0.468, "hybrid_2l")
+    rc_72 = solve_soft_z2_point(0.72, 0.240, -0.175, -0.175, 0.445, 0.488, "hybrid_2l")
     rc_75 = solve_soft_z2_point(0.75, 0.240, -0.180, -0.180, 0.480, 0.515, "hybrid_2l")
     rc_75_slab = solve_soft_z2_point(0.75, 0.240, -0.176, -0.176, 0.480, 0.515, "hybrid_2l")
 
-    # Full Type-I 2-loop y_u cross-check across zeta_u = 0.50, 0.70, 0.75
-    rt1_50 = solve_soft_z2_point(0.50, 0.230, -0.146, -0.146, 0.282, 0.300, "type1_2l")
-    rt1_70 = solve_soft_z2_point(0.70, 0.240, -0.170, -0.170, 0.440, 0.468, "type1_2l")
-    rt1_75 = solve_soft_z2_point(0.75, 0.240, -0.180, -0.180, 0.485, 0.518, "type1_2l")
+    # Paired Full Type-I 2-loop y_u cross-check across zeta_u = 0.50, 0.70, 0.72, 0.75
+    rt1_50 = solve_soft_z2_point(0.50, 0.230, -0.146, -0.146, 0.280, 0.300, "type1_2l")
+    rt1_70 = solve_soft_z2_point(0.70, 0.240, -0.172, -0.172, 0.435, 0.468, "type1_2l")
+    rt1_72 = solve_soft_z2_point(0.72, 0.240, -0.175, -0.175, 0.445, 0.488, "type1_2l")
+    rt1_75 = solve_soft_z2_point(0.75, 0.240, -0.180, -0.180, 0.480, 0.520, "type1_2l")
 
-    _, Zv_70 = weak_z2_to_higgs_basis(0.70, Z1_mphi, rc_70["L2_weak"], 0.240, -0.170, -0.170)
+    Zv_70 = rc_70["Z_traj"][:, 0]
     rc_70_pure1l = evolve_coupled_12param_2hdm(
         0.70, lam6_in=Zv_70[5], lam2_in=0.5 * Zv_70[1], lam3_in=Zv_70[2], lam4_in=Zv_70[3], lam5_in=Zv_70[4], lam7_in=Zv_70[6],
         yukawa_scheme="hybrid_2l", two_loop_z1=False, compute_unitarity=False,
     )
     max_hyb_drift = float(np.max(np.abs(rc_70["Z_traj"] - rc_70_pure1l["Z_traj"])))
 
-    all_soft = (rc_50, rc_70, rc_72, rc_75, rt1_50, rt1_70, rt1_75)
-    for item in all_soft + (rc_75_slab,):
+    all_soft = (rc_50, rc_70, rc_72, rc_75, rt1_50, rt1_70, rt1_72, rt1_75)
+    all_with_slab = all_soft + (rc_75_slab,)
+    for item in all_with_slab:
         assert 0 < item["idx_cone_crit"] < 1999 and item["D_BFIS"] > 0.0 and item["bfb_ray_min"] >= -1.0e-10
-    assert rc_50["sub_delta_pv"] and rc_70["sub_delta_pv"] and rc_72["sub_delta_pv"] and (not rc_75_slab["sub_delta_pv"])
+    assert all(x["sub_delta_pv"] for x in (rc_50, rc_70, rc_72, rt1_50, rt1_70, rt1_72)) and (not rc_75_slab["sub_delta_pv"])
 
-    z6_all = [x["Z6_higgs"] for x in all_soft]
-    cba_all = [x["spec"]["cos_ba"] for x in all_soft]
-    dM_hyb = max(x["spec"]["split_H0_Hp"] for x in (rc_50, rc_70, rc_72, rc_75))
-    dM_t1 = max(x["spec"]["split_H0_Hp"] for x in (rt1_50, rt1_70, rt1_75))
-    smat_hyb = max(x["max_smat"] for x in (rc_50, rc_70, rc_72, rc_75))
-    smat_t1 = max(x["max_smat"] for x in (rt1_50, rt1_70, rt1_75))
+    z6_all = [x["Z6_higgs"] for x in all_with_slab]
+    cba_all = [x["spec"]["cos_ba"] for x in all_with_slab]
+    dM_hyb = max(x["spec"]["split_H0_Hp"] for x in (rc_50, rc_70, rc_72, rc_75, rc_75_slab))
+    dM_t1 = max(x["spec"]["split_H0_Hp"] for x in (rt1_50, rt1_70, rt1_72, rt1_75))
+    smat_hyb = max(x["max_smat"] for x in (rc_50, rc_70, rc_72, rc_75, rc_75_slab))
+    smat_t1 = max(x["max_smat"] for x in (rt1_50, rt1_70, rt1_72, rt1_75))
+    lam_lo = min(x["max_lam_i"] for x in (rc_50, rt1_50))
+    lam_hi = max(x["max_lam_i"] for x in all_with_slab)
 
     print("[3. Coupled 12-Parameter Soft-Z_2 Window zeta_u in [0.50, 0.75] (Secs. 4.2 & 4.4)]")
     print(
         f"    Algebraic & BFIS Vacuum Tests:     SO(2)_H = {so2_res:.2e} | 36-ch = {smat36_res:.2e} | "
-        f"2L/1L max|dZ| = {max_hyb_drift:.4f} | min(D_BFIS) = {min(x['D_BFIS'] for x in all_soft):+.2e} GeV^4 > 0"
+        f"2L/1L max|dZ| = {max_hyb_drift:.4f} | min(D_BFIS) = {min(x['D_BFIS'] for x in all_with_slab):+.2e} GeV^4 > 0"
     )
     print(
-        f"    Hybrid 3D-Cone Tangency (2L/1L):   zeta_u=(0.50,0.70,0.72,0.75) -> Z6=({rc_50['Z6_higgs']:+.3f},{rc_70['Z6_higgs']:+.3f},{rc_72['Z6_higgs']:+.3f},{rc_75['Z6_higgs']:+.3f}), "
+        f"    Hybrid 3D-Cone Tangency (2L/1L):   zeta_u=(0.50,0.70,0.72,0.75) -> Z6=({rc_50['Z6_higgs']:+.3f},{rc_70['Z6_higgs']:+.3f},{rc_72['Z6_higgs']:+.3f},{rc_75['Z6_higgs']:+.3f}..{rc_75_slab['Z6_higgs']:+.3f}), "
         f"mu_crit=({rc_50['mu_cone_crit']:.2e},{rc_70['mu_cone_crit']:.2e},{rc_72['mu_cone_crit']:.2e},{rc_75['mu_cone_crit']:.2e}..{rc_75_slab['mu_cone_crit']:.2e}) GeV"
     )
     print(
-        f"    Full Type-I 2-Loop y_u Tangency:   zeta_u=(0.50,0.70,0.75) -> Z6=({rt1_50['Z6_higgs']:+.3f},{rt1_70['Z6_higgs']:+.3f},{rt1_75['Z6_higgs']:+.3f}), "
-        f"mu_crit=({rt1_50['mu_cone_crit']:.2e},{rt1_70['mu_cone_crit']:.2e},{rt1_75['mu_cone_crit']:.2e}) GeV (Delta_PV = {DELTA_PV_GEV:.2e} GeV)"
+        f"    Full Type-I 2-Loop y_u Tangency:   zeta_u=(0.50,0.70,0.72,0.75) -> Z6=({rt1_50['Z6_higgs']:+.3f},{rt1_70['Z6_higgs']:+.3f},{rt1_72['Z6_higgs']:+.3f},{rt1_75['Z6_higgs']:+.3f}), "
+        f"mu_crit=({rt1_50['mu_cone_crit']:.2e},{rt1_70['mu_cone_crit']:.2e},{rt1_72['mu_cone_crit']:.2e},{rt1_75['mu_cone_crit']:.2e}) GeV (Delta_PV = {DELTA_PV_GEV:.2e} GeV)"
     )
     print(
         f"    Perturbativity & 36-Ch Unitarity:  y_u(M_P) = {rc_50['yu_MP']:.2f}-{res_1l_75['yu_MP']:.2f} (2L: {rc_50['yu_MP']:.2f}-{rt1_75['yu_MP']:.2f}) | "
-        f"max|lam_i| = {rc_50['max_lam_i']:.2f}-{rc_75['max_lam_i']:.2f} | max|Lambda_36ch| = {smat_t1:.2f} (Type-I) / {smat_hyb:.2f} (Hybrid) << 8*pi"
+        f"max|lam_i| = {lam_lo:.2f}-{lam_hi:.2f} | max|Lambda_36ch| = {smat_t1:.2f} (Type-I) / {smat_hyb:.2f} (Hybrid) << 8*pi"
     )
     print("-" * 100)
 
-    # Stage 4. zeta_u -> 1.0 Instability Ceiling, Exact 2x2 Alignment & Twisted-Custodial a_0-A^0 Oblique T
+    # Stage 4. zeta_u -> 1.0 Instability Ceiling, Exact 2x2 Alignment & Full 4-Corner Twisted-Custodial Oblique T
     r_z1_low = evolve_coupled_12param_2hdm(1.00, 0.20, lam2_in=0.10, lam3_in=0.14, yukawa_scheme="1loop")
     r_z1_high = evolve_coupled_12param_2hdm(1.00, 0.20, lam2_in=0.22, lam3_in=0.14, yukawa_scheme="1loop")
 
     sp_lo = exact_custodial_spectrum_and_oblique_T(rc_50["Z_traj"][:, 0], M_Phi_gev=M_PHI_LOWER_GEV, sin_theta_a=0.30)
-    sp_hi = exact_custodial_spectrum_and_oblique_T(rt1_70["Z_traj"][:, 0], M_Phi_gev=M_PHI_UPPER_TC_GEV, sin_theta_a=0.42)
-    max_dT = max(abs(sp_lo["delta_T"]), abs(sp_hi["delta_T"]), max(abs(x["spec"]["delta_T"]) for x in all_soft))
-    assert max_dT < 4.0e-4
+    sp_hi = exact_custodial_spectrum_and_oblique_T(rc_50["Z_traj"][:, 0], M_Phi_gev=M_PHI_UPPER_TC_GEV, sin_theta_a=0.42)
+    max_dT = max(
+        abs(exact_custodial_spectrum_and_oblique_T(x["Z_traj"][:, 0], M_Phi_gev=mp, sin_theta_a=sa)["delta_T"])
+        for x in all_with_slab
+        for mp in (M_PHI_LOWER_GEV, M_PHI_BENCH_GEV, M_PHI_UPPER_TC_GEV)
+        for sa in (0.30, 0.42)
+    )
+    assert max_dT < 4.0e-4 and sp_hi["m_A_phys"] <= M_A_PHYS_UPPER_GEV
 
     print("[4. zeta_u -> 1.0 Breakdown, Exact 2x2 Alignment & Twisted-Custodial a_0-A^0 Oblique Gate]")
     print(
@@ -942,7 +964,7 @@ def run_multiple_point_higgs_audit():
     ax1.axhspan(-0.04, 0.0, color="#fdeaea", alpha=0.55, label=r"Vacuum Instability Region ($\lambda_H, V_4 < 0$)")
 
     ax1.plot(sol_sm_125.t / np.log(10.0), sol_sm_125.y[4], color="crimson", ls="--", lw=2.1,
-             label=r"Pure 2-Loop SM ($M_H = 125.25\ \mathrm{GeV}$, $\min\lambda = -0.0112$)")
+             label=rf"Pure 2-Loop SM ($M_H = 125.25\ \mathrm{{GeV}}$, $\min\lambda = {min_sm:.4f}$)")
     ax1.plot(r_z2_cust["t_full"] / np.log(10.0), r_z2_cust["lam1_full"], color="darkgreen", lw=2.4,
              label=rf"$\mathbb{{Z}}_2$-Sym $(Z_3,Z_4,Z_5)$ $\lambda_H(\mu)$ ($Z_6=Z_7=0$, $\langle\lambda_{{\mathrm{{eff}}}}\rangle = {r_z2_cust['lam_eff_rms']:.3f}$)")
     ax1.plot(r_z2_cust["t_high"] / np.log(10.0), r_z2_cust["ray_profile"], color="limegreen", ls=":", lw=2.4,
@@ -954,7 +976,7 @@ def run_multiple_point_higgs_audit():
 
     ax1.axvline(np.log10(M_0_BENCH_GEV), color="slategray", ls=":", lw=1.2, alpha=0.75)
     ax1.axvline(np.log10(M_PHI_BENCH_GEV), color="teal", ls=":", lw=1.2, alpha=0.75)
-    ax1.axvline(np.log10(DELTA_PV_GEV), color="dimgray", ls="--", lw=1.1, alpha=0.70, label=r"Pauli–Villars Cutoff $\Delta_{\mathrm{PV}} = 0.5\,M_P$")
+    ax1.axvline(np.log10(DELTA_PV_GEV), color="dimgray", ls="--", lw=1.1, alpha=0.70, label=r"Pauli--Villars Cutoff $\Delta_{\mathrm{PV}} = 0.5\,M_P$")
 
     ax1.set_title(r"(a) $\mathbb{Z}_2$-Symmetric & Soft-$\mathbb{Z}_2$ 3D-Cone Tangency ($M_H = 125.25\ \mathrm{GeV}$)", fontsize=11.0, fontweight="bold")
     ax1.set_xlabel(r"Renormalization Scale $\log_{10}(\mu / \mathrm{GeV})$", fontsize=11)
@@ -974,7 +996,7 @@ def run_multiple_point_higgs_audit():
     ax2.axhspan(-0.22, 0.0, color="#fdeaea", alpha=0.55, label=r"Coupled-Quartic Instability ($\lambda_2, \mathrm{BFB} < 0$)")
 
     ax2.plot(r_z2_cust["t_high"] / np.log(10.0), dm_min_z2, color="darkgreen", lw=2.2,
-             label=rf"$\mathbb{{Z}}_2$-Sym Deshpande–Ma Margin ($Z_3+Z_4-|Z_5| = +{r_z2_cust['dm_neutral_at_crit']:.3f}$ at $\mu_{{\mathrm{{crit}}}}$)")
+             label=rf"$\mathbb{{Z}}_2$-Sym Deshpande--Ma Margin ($Z_3+Z_4-|Z_5| = +{r_z2_cust['dm_neutral_at_crit']:.3f}$ at $\mu_{{\mathrm{{crit}}}}$)")
     ax2.plot(rc_50["t_high"] / np.log(10.0), rc_50["lam2_high"], color="steelblue", ls="-.", lw=1.9,
              label=rf"Soft-$\mathbb{{Z}}_2$ $\lambda_2(\mu) > 0$ at $\zeta_u = 0.50$ (2L $y_u(M_P) = {rc_50['yu_MP']:.2f}$)")
     ax2.plot(rc_70["t_high"] / np.log(10.0), rc_70["lam2_high"], color="navy", lw=2.2,
