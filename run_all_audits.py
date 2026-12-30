@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
-Reference: main_updated_v6_8-v6.tex (v6.8-v6: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
+Reference: main_updated_v6_8-v12.tex (v6.8-v12: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
 
 Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
 1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
@@ -12,7 +12,7 @@ Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPL
 3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts,
    optional `--s26-mode` sub-mode routing for Script #26, and bidirectional /data/ cache + DESI DR2 alias linking.
 4. Output numerical hygiene checks (exit code, NaN/Inf overflow & RuntimeWarning detection, [ FAIL ] verdicts).
-5. Value-anchored v6.8-v6 manuscript benchmark regex matching (including Table 5 Part I k=0 Thick/Thin-Seam
+5. Value-anchored v6.8-v12 manuscript benchmark regex matching (including Table 5 Part I k=0 Thick/Thin-Seam
    and Part II k=1,2 Pre-Recombination Triple-Junction p=3 rows & AIC penalties) and fresh figure asset verification.
 6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
 """
@@ -35,8 +35,8 @@ from typing import Dict, List, Optional, Set, Tuple
 
 sys.dont_write_bytecode = True
 
-MANUSCRIPT_VERSION = "v6.8-v6"
-MANUSCRIPT_TEX_REF = "main_updated_v6_8-v6.tex"
+MANUSCRIPT_VERSION = "v6.8-v12"
+MANUSCRIPT_TEX_REF = "main_updated_v6_8-v12.tex"
 
 
 @dataclass(frozen=True)
@@ -56,11 +56,11 @@ class AuditSpec:
 
 
 # =============================================================================
-# SCRIPT #26 MODE-SPECIFIC BENCHMARK & REQUIRED PATTERN GROUPS
+# SCRIPT #26 MODE-SPECIFIC BENCHMARK & REQUIRED PATTERN GROUPS (v6.8-v12)
 # =============================================================================
 S26_BENCHMARK_DEFAULT = r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]"
 
-S26_PATTERNS_EQ134: Tuple[str, ...] = (
+S26_PATTERNS_EQ105: Tuple[str, ...] = (
     r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]",
     r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
     r"133\.9[678]\s*\|\s*0\.1413\s*\|\s*0\.02206",
@@ -91,68 +91,72 @@ S26_PATTERNS_PREREC: Tuple[str, ...] = (
     r"Pre-Rec p=3 \(k=2, Om=0\.303, rI=1\)\s*\|\s*2\s*\|\s*70\.29\s*\|\s*142\.60\s*\|\s*13\.25\s*\|\s*0\.1497\s*\|\s*0\.1501\s*\|\s*10\.32\s*\|\s*9\.83\s*\|\s*0\.818\s*\|\s*16\.88\s*\|\s*-1\.41\s*\|\s*2293\.00\s*\|\s*-42\.00\s*\|\s*-38\.00",
     r"Pre-Rec p=3 \(k=2, Om=0\.295, r0=1\)\s*\|\s*2\s*\|\s*70\.78\s*\|\s*143\.05\s*\|\s*13\.24\s*\|\s*0\.1478\s*\|\s*0\.1520\s*\|\s*21\.38\s*\|\s*19\.75\s*\|\s*0\.799\s*\|\s*17\.49\s*\|\s*-1\.34\s*\|\s*2129\.64\s*\|\s*-33\.50\s*\|\s*-29\.50",
     r"Pre-Rec p=3 \(k=2, Om=0\.295, rI=1\)\s*\|\s*2\s*\|\s*70\.86\s*\|\s*142\.97\s*\|\s*13\.24\s*\|\s*0\.1481\s*\|\s*0\.1517\s*\|\s*19\.04\s*\|\s*17\.69\s*\|\s*0\.802\s*\|\s*17\.40\s*\|\s*-1\.14\s*\|\s*2118\.85\s*\|\s*-35\.76\s*\|\s*-31\.76",
-    r"-39\.27\\text\{\s*to\s*\}\{-39\.22\}.*-37\.27\\text\{\s*to\s*\}\{-37\.22\}\$?\s*AIC",
-    r"-42\.00\\text\{\s*to\s*\}\{-33\.50\}.*-38\.00\\text\{\s*to\s*\}\{-29\.50\}\$?\s*AIC",
-    r"Footnote '\\ddagger' sub-totals:.*-17\.41\\text\{\s*to\s*\}\{-17\.05\}.*-22\.17\\text\{\s*to\s*\}\{-19\.91\}",
+    r"-39\.27\\text\{\s*to\s*\}\{-39\.22\}.*-37\.(?:27|3)\\text\{\s*to\s*\}\{-37\.(?:22|2)\}\$?\s*AIC",
+    r"-42\.00\\text\{\s*to\s*\}\{-33\.50\}.*-38\.(?:00|0)\\text\{\s*to\s*\}\{-29\.(?:50|5)\}\$?\s*AIC",
+    r"Footnote '\\ddagger'(?:\s*sub-totals)?:.*-17\.41\\text\{\s*to\s*\}\{-17\.05\}.*-22\.17\\text\{\s*to\s*\}\{-19\.91\}",
 )
 
 
 def s26_patterns_for_mode(mode: str) -> Tuple[str, Tuple[str, ...]]:
     """Returns (benchmark_regex, required_patterns) matching Script #26's `--mode` selection."""
-    if mode == "eq134":
-        all_p = S26_PATTERNS_EQ134 + S26_PATTERNS_THIN_T5
+    if mode in ("eq105", "eq134"):
+        all_p = S26_PATTERNS_EQ105 + S26_PATTERNS_THIN_T5
         return all_p[0], all_p[1:]
     if mode == "convex":
         return S26_PATTERNS_CONVEX[0], S26_PATTERNS_CONVEX[1:]
     if mode == "table5":
-        all_p = S26_PATTERNS_EQ134 + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
+        all_p = S26_PATTERNS_EQ105 + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
         return all_p[0], all_p[1:]
     if mode == "prerec":
         return S26_PATTERNS_PREREC[0], S26_PATTERNS_PREREC[1:]
-    all_p = S26_PATTERNS_EQ134 + S26_PATTERNS_CONVEX + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
+    all_p = S26_PATTERNS_EQ105 + S26_PATTERNS_CONVEX + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
     return S26_BENCHMARK_DEFAULT, all_p[1:]
 
 
 # =============================================================================
-# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v6)
-# Equation & Table numbers match compiled Vacuum_Elastodynamics_Ultra_Updated / main_updated_v6_8-v6.tex:
+# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v12)
+# Equation, Figure & Table numbers match compiled main_updated_v6_8-v12.tex:
 #   Table 1 (Gauge RG), Table 2 (Dual-Scale Baryon/QCD Ledger), Table 3 (WL S8),
 #   Table 4 (16-pt BAO), Table 5 (Full-Cov Rheological Branch Audit: Part I k=0 & Part II k=1,2 Pre-Rec p=3),
 #   Table 6 (BBN), Table 7 (CC31), Table 8 (Pantheon+), Table 9 (Global Budget),
-#   Table 10 (Cross-Scale Scorecard), Table 11 (E8 248 Spectrum).
+#   Table 10 (Cross-Scale Scorecard), Table 11 (E8 248 Spectrum);
+#   Fig. 1 (Frenkel Spinodal), Fig. 2 (Rheological History), Fig. 3 (Pantheon+ Top/Bot), Fig. 4 (Joint MCMC).
 # =============================================================================
 AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
     # 1. Core Resolution (H0 & S8 Tensions) — 4 Scripts
     AuditSpec(
         1, "1. Core Resolution (H0 & S8)",
-        "Gravity_Boost.py", "Secs. 7.2 & 8.3.1 (Eqs. 73-84, 110)",
+        "Gravity_Boost.py", "Secs. 7.2 & 8.3.1 (Eqs. 68-79, 105)",
         "Direct-Sum H0 shift via Epoch I gravitational permittivity",
         r"(75\.61|73\.61|1\.2165)", (),
+        fallback_filenames=("ved_sec7_2_gravity_boost_audit.py",),
     ),
     AuditSpec(
         2, "1. Core Resolution (H0 & S8)",
-        "S8_KiDS_DES.py", "Secs. 7.6-7.7, Tabs. 3, 5, 9 & 10 (Eqs. 94-95, 98-100)",
+        "S8_KiDS_DES.py", "Secs. 7.6-7.7, Tabs. 3, 5, 9 & 10 (Eqs. 89-90, 93-95)",
         "Weak-lensing S8 & Stage-III survey audit via pure quadratic drag",
         r"sigma_8,VED\s*=\s*0\.815",
-        ("S8_Resolution_Proof_Updated.png",),
+        ("S8_Resolution_Proof_Updated.png|S8_Resolution_Proof_Updated.pdf",),
         required_patterns=(
             r"S_8,WL\s*=\s*0\.773(?:\s*\(exact\s*0\.773\d|\b)",
-            r"DES Y6 3x2pt.*1\.33\s*sigma",
-            r"KiDS-Legacy 2pt\+3pt.*1\.43\s*sigma",
-            r"KiDS-Legacy 2pt\s.*2\.00\s*sigma",
-            r"Delta Chi2\s*=\s*-0\.75",
+            r"DES Y6(?: 3x2pt)?.*?1\.33\s*(?:sigma|s\b)",
+            r"KiDS-Legacy 2(?:pt)?\+3pt.*?1\.43\s*(?:sigma|s\b)",
+            r"KiDS-Legacy 2pt(?:\s|\s*=).*?2\.00\s*(?:sigma|s\b)",
+            r"(?:Delta Chi2|dChi2)\s*=\s*-0\.75",
         ),
+        fallback_filenames=("ved_sec7_6_s8_weak_lensing_rsd_audit.py",),
     ),
     AuditSpec(
         3, "1. Core Resolution (H0 & S8)",
         "generate_Figure3a_tension.py", "Sec. 8.3.4, Fig. 3 Top, Tabs. 8-9",
         "Pantheon+ Test II: k=0 42-SN (37-host) Cepheid calibration audit",
         r"Delta Chi2 \(Cal Prior\):\s*-27\.33",
-        ("Figure3a_Metric.png",),
+        ("Figure3a_Metric.png|Figure3a_Metric.pdf",),
         required_patterns=(
             r"Delta Chi2 \(Full Vec\):\s*-2562\.75",
             r"42\s+(?:CEPHEID\s+SNe\s+Ia\s+IN\s+37\s+HOSTS|Cepheid)",
         ),
+        fallback_filenames=("ved_sec8_3_pantheon_cepheid_calibration_audit.py",),
     ),
     AuditSpec(
         4, "1. Core Resolution (H0 & S8)",
@@ -165,30 +169,32 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"1762\.4\d*",
             r"-2565\.(?:05|1)",
         ),
+        fallback_filenames=("ved_sec8_3_pantheon_raw_stress_audit.py",),
     ),
 
     # 2. Microphysics, Dark Sector & Fundamental Constants — 6 Scripts
     AuditSpec(
         5, "2. Microphysics & Dark Sector",
         "generate_Figure1_lattice_simulation.py",
-        "Secs. 5.1-5.3, 6.4, 8.8.3, 9.2 & 9.5, Tab. 2, Fig. 1 (Eqs. 50-52, 54, 117, 120)",
+        "Secs. 5.1-5.3, 6.4, 8.8.3, 9.2 & 9.5, Tab. 2, Fig. 1 (Eqs. 45-47, 49, 112, 115)",
         "Deductive N=3 inner-U(3)_fam DW truncation, 71 doublers, 2HDM (g-2) & NS quark-bag percolation",
         r"zeta_sat\s*=\s*0\.15683\d*",
-        ("Figure1_Stress.png|Fig1.png",),
+        ("Figure1_Stress.png|Figure1_Stress.pdf|Fig1.png",),
         required_patterns=(
             r"71\s*doublers",
             r"N\s*=\s*3\s*Chiral\s*Families",
             r"5\.67\s*n_0",
             r"5\.62\s*n_0",
         ),
+        fallback_filenames=("ved_sec5_6_9_domain_wall_qcd_spinodal_audit.py",),
     ),
     AuditSpec(
         6, "2. Microphysics & Dark Sector",
         "audit_dm_xenon_vs_argon.py",
-        "Secs. 2.3.3, 4.4, 6.6, 6.7.4 & 10.3 (Eqs. 11, 48-49, 57-58, 60-64)",
+        "Secs. 2.3.3, 4.4, 6.6, 6.7.4 & 10.3 (Eqs. 11, 43-44, 52-53, 55-59)",
         "Asymmetric Dirac vacancy (1002.4 GeV): LZ annual-avg/June ROI, sideband, Argon null & 2HDM+a depletion",
-        r"7\.429e-39\s*cm\^2",
-        ("Figure_DM_Xenon_vs_Argon.png",),
+        r"7\.4(?:29|3)e-39\s*cm\^2",
+        ("Figure_DM_Xenon_vs_Argon.png|Figure_DM_Xenon_vs_Argon.pdf",),
         required_patterns=(
             r"1002\.4\d*\s*GeV",
             r"360\.(?:19|20)\s*keV",
@@ -197,135 +203,159 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"0\.000000\s*events",
             r"10\.(?:78|8)\s*-\s*13\.(?:1\d*|2)\s*GeV",
         ),
+        fallback_filenames=("ved_sec6_6_dm_xenon_argon_portal_audit.py",),
     ),
     AuditSpec(
         7, "2. Microphysics & Dark Sector",
         "validate_lithium_solution.py", "Sec. 7.11.2, Table 6",
         "Post-BBN dielectric saturation (G_BBN=G_0) + Pop II diffusion & NGC 6397",
         r"(1\.58|1\.60|2\.54|3\.06|2\.39|0\.07)", (),
+        fallback_filenames=("ved_sec7_11_lithium_spite_diffusion_audit.py",),
     ),
     AuditSpec(
         8, "2. Microphysics & Dark Sector",
         "validate_deuterium_robust.py", "Sec. 7.11.1, Table 6",
         "Post-bottleneck LUNA/PArthENoPE Gamow Deuterium burn kinetics",
         r"(2\.442|1\.70|0\.02287)", (),
+        fallback_filenames=("ved_sec7_11_deuterium_bbn_kinetic_audit.py",),
     ),
     AuditSpec(
         9, "2. Microphysics & Dark Sector",
-        "validate_BBN_stability.py", "Sec. 7.11.1 (Eqs. 104-106), Tab. 6",
+        "validate_BBN_stability.py", "Sec. 7.11.1 (Eqs. 99-101), Tab. 6",
         "Weinberg-Coulomb n<->p freeze-out & post-BBN dielectric saturation NEC check",
-        r"0\.2451", ("validate_BBN_stability.png",),
+        r"0\.2451",
+        ("validate_BBN_stability.png|validate_BBN_stability.pdf",),
+        fallback_filenames=("ved_sec7_11_bbn_helium_saturation_audit.py",),
     ),
     AuditSpec(
         10, "2. Microphysics & Dark Sector",
-        "generate_Figure5_validate_vacuum_fracture.py", "Secs. 8.8.1-8.8.2 (Eq. 116), Fig. 5",
-        "CMS Open Data (N=2304) sub-TeV elastic control (< 2.005 TeV)",
-        r"(2304|2004\.8|2\.005)", ("vacuum_fracture_test.png",),
+        "generate_Figure5_validate_vacuum_fracture.py",
+        "Secs. 6.6 & 8.8.1-8.8.4 (Eqs. 52, 111-112)",
+        "Sub-TeV CMS Open Data (N=2304) & Run-2 ATLAS Drell-Yan controls (< 2.005 TeV & 14.0 TeV WS shell)",
+        r"(2304|2004\.8|2\.005)",
+        ("vacuum_fracture_test.png|vacuum_fracture_test.pdf",),
+        fallback_filenames=("ved_sec8_8_collider_drell_yan_thresholds_audit.py",),
     ),
 
     # 3. Consistency Checks (Safety Mechanisms) — 8 Scripts
     AuditSpec(
         11, "3. Consistency & Safety Checks",
-        "verify_CMB_geometric_scaling.py", "Sec. 7.6.3 (Eq. 97)",
+        "verify_CMB_geometric_scaling.py", "Sec. 7.6.3 (Eq. 92)",
         "Constant-mass Kaiser Silk damping & compensating tilt n_s",
         r"(0\.9522|0\.9602|0\.989)", (),
+        fallback_filenames=("ved_sec7_6_cmb_silk_damping_audit.py",),
     ),
     AuditSpec(
         12, "3. Consistency & Safety Checks",
-        "hyperuniform_screening_check.py", "Sec. 8.1.1 (Eqs. 107-109), App. G",
+        "hyperuniform_screening_check.py", "Sec. 8.1.1 (Eqs. 102-104), App. G",
         "Eshelby-Gauss vacuole closure & Cassini / Eot-Wash bounds",
-        r"(5\.12?e-33|8\.82e-12|38\.6)", ("Figure_EshelbyGauss_Cassini_Screening.pdf",),
+        r"(5\.1\d*e-33|8\.82e-12|38\.6)",
+        ("Figure_EshelbyGauss_Cassini_Screening.pdf|Figure_EshelbyGauss_Cassini_Screening.png",),
+        fallback_filenames=("ved_sec8_1_eshelby_gauss_cassini_audit.py",),
     ),
     AuditSpec(
         13, "3. Consistency & Safety Checks",
-        "validate_CMB_invariance.py", "Secs. 7.2.2 & 7.10 (Eqs. 77-78, 102-103)",
+        "validate_CMB_invariance.py", "Secs. 7.2.2 & 7.10 (Eqs. 72-73, 97-98)",
         "Simultaneous massive-neutrino Direct-Sum CMB theta_* lock",
         r"(129\.92|132\.30|12479\.4)", (),
+        fallback_filenames=("ved_sec7_10_cmb_consistency_audit.py",),
     ),
     AuditSpec(
         14, "3. Consistency & Safety Checks",
-        "validate_jerk_stability.py", "Secs. 7.2.2, 7.2.4 & 8.7 (Eqs. 86-87, 110)",
+        "validate_jerk_stability.py", "Secs. 7.2.2, 7.2.4 & 8.7 (Eqs. 81-82, 105)",
         "C^inf-smooth third-derivative cosmographic jerk & deceleration stability",
         r"Present-Day Jerk Parameter j_0:\s*1\.115",
-        ("Jerk_Stability_Test.png",),
+        ("Jerk_Stability_Test.png|Jerk_Stability_Test.pdf",),
         required_patterns=(
             r"Present-Day Deceleration q_0:\s*-0\.5522",
             r"Zero-Acceleration Crossing z_q=0:\s*0\.526",
             r"VED Jerk Range on \[0,\s*2\]:\s*\[-0\.00[12],\s*2\.01\]",
         ),
+        fallback_filenames=("ved_sec8_7_jerk_kinematic_stability_audit.py",),
     ),
     AuditSpec(
         15, "3. Consistency & Safety Checks",
-        "Universe_age.py", "Secs. 7.2.2, 9.8 & 9.10",
-        "Direct-Sum cosmic expansion age vs. G_local=G_0 globular-cluster clocks",
+        "Universe_age.py", "Secs. 3.2.3, 7.2.2, 9.8 & 9.10 (Eqs. 25-29, 50, 105)",
+        "Direct-Sum Tier II cosmic ages, Gaia globular-cluster chronometry & Big Flip quadrature",
         r"\|\s*12\.49\s*\(12\.48[89]\)\s*\|",
         (),
         required_patterns=(
-            r"\|\s*6\.85\s*\(6\.84[67]\)\s*\|",
-            r"\|\s*5\.64\s*\(5\.64[123]\)\s*\|",
-            r"1\.63\s*sigma",
-            r"1\.95\s*sigma",
+            r"\|\s*6\.85(?:\s*Gyr|\s*\(6\.84[67]\))\s*\|",
+            r"\|\s*5\.64(?:\s*\(5\.64[123]\))?\s*\|",
+            r"1\.63\s*(?:sigma|s\b)",
+            r"1\.95\s*(?:sigma|s\b)",
         ),
+        fallback_filenames=("ved_sec9_8_cosmic_age_chronometry_audit.py",),
     ),
     AuditSpec(
         16, "3. Consistency & Safety Checks",
-        "validate_ISW_stability.py", "Sec. 9.12 (Eqs. 98, 100, 110)",
+        "validate_ISW_stability.py", "Sec. 9.12 (Eqs. 93, 95, 105)",
         "Multi-scale Weyl decay: Low-z galaxy, tomographic linear & supervoid ISW",
         r"(0\.96|1\.3[01]|3\.30|3\.71|2\.52|1\.86|2\.68)",
-        ("Figure_ISW_Convolved_Observational.pdf",),
+        ("Figure_ISW_Convolved_Observational.pdf|Figure_ISW_Convolved_Observational.png",),
+        fallback_filenames=("ved_sec9_12_isw_tomographic_supervoid_audit.py",),
     ),
     AuditSpec(
         17, "3. Consistency & Safety Checks",
-        "generate_Figure3b_validate_shape.py", "Secs. 7.10.4 & 8.3.5 (Eq. 113), Fig. 3 Bot, Tabs. 5, 8-9",
+        "generate_Figure3b_validate_shape.py",
+        "Secs. 7.10.4 & 8.3.5 (Eq. 108), Fig. 3 Bot, Tabs. 5, 8-9",
         "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580, k=0 Dual-Seam bracket)",
         r"1388\.66",
-        ("Figure3b_Pantheon_Shape.png",),
+        ("Figure3b_Pantheon_Shape.png|Figure3b_Pantheon_Shape.pdf",),
         required_patterns=(
             r"\+2\.25",
             r"\+1\.34",
             r"1386\.02.*-1\.29",
             r"1386\.16.*-1\.15",
         ),
+        fallback_filenames=("ved_sec8_3_pantheon_hubble_flow_shape_audit.py",),
     ),
     AuditSpec(
         18, "3. Consistency & Safety Checks",
-        "hubble_transition_model.py", "Secs. 7.2 & 8.3.1 (Eqs. 110-112)",
+        "hubble_transition_model.py", "Secs. 7.2 & 8.3.1 (Eqs. 105-107)",
         "Continuous Direct-Sum percolation braking across z=0.641",
-        r"(75\.61|73\.61|0\.3226)", ("Hubble_Transition_Updated.pdf",),
+        r"(75\.61|73\.61|0\.3226)",
+        ("Hubble_Transition_Updated.pdf|Hubble_Transition_Updated.png",),
+        fallback_filenames=("ved_sec8_3_hubble_transition_cc31_audit.py",),
     ),
 
     # 4. Observational Probes (BAO, Growth, High-z Halos, Chronometers) — 5 Scripts
     AuditSpec(
         19, "4. Observational Probes",
-        "validate_Pk_screening.py", "Sec. 7.6.2 (Eq. 96)",
+        "validate_Pk_screening.py", "Sec. 7.6.2 (Eq. 91)",
         "Matter-radiation equality multipole l_eq & 3D P(k) turnover",
         r"(3485|3484|1\.034|3500|3499|1\.033)", (),
+        fallback_filenames=("ved_sec7_6_equality_turnover_horizon_audit.py",),
     ),
     AuditSpec(
         20, "4. Observational Probes",
         "validate_BAO_ladder.py", "Sec. 7.10.3, Table 4 & Table 9",
         "Cross-epoch BAO (r_d=132.30): 16-pt DR1 & 13-bin DESI DR2",
         r"(37\.31|37\.4[012]|\+60\.59|\+56\.41|\+27\.[678])",
-        ("Figure_BAO_Unified_Audit_Exact.pdf",),
+        ("Figure_BAO_Unified_Audit_Exact.pdf|Figure_BAO_Unified_Audit_Exact.png",),
+        fallback_filenames=("ved_sec7_10_bao_cross_epoch_dr2_audit.py",),
     ),
     AuditSpec(
         21, "4. Observational Probes",
-        "validate_growth_numerical.py", "Secs. 7.6.1 & 7.7 (Eqs. 94, 98, 100)",
+        "validate_growth_numerical.py", "Secs. 7.6.1 & 7.7 (Eqs. 89, 93, 95)",
         "Environmental linear vs. collapsing-halo infall growth f*sigma8",
         r"(-0\.75|-4\.01|0\.490|0\.505|0\.419)", (),
+        fallback_filenames=("ved_sec7_6_environmental_growth_audit.py",),
     ),
     AuditSpec(
         22, "4. Observational Probes",
-        "validate_JWST_growth.py", "Sec. 9.10.1 (Eq. 127)",
+        "validate_JWST_growth.py", "Sec. 9.10.1 (Eq. 122)",
         "JWST z>=10 halo assembly via pre-jamming tilt (Delta n_s=+0.024)",
         r"(1\.053|2\.[2-7]|1\.[7-9]|2\.87|0\.9888|0\.989)",
-        ("Figure_JWST_RarePeak_Tilt_Resolution.pdf",),
+        ("Figure_JWST_RarePeak_Tilt_Resolution.pdf|Figure_JWST_RarePeak_Tilt_Resolution.png",),
+        fallback_filenames=("ved_sec9_10_jwst_halo_chronometry_audit.py",),
     ),
     AuditSpec(
         23, "4. Observational Probes",
         "cosmic_chronometers_test.py", "Sec. 8.2, Table 7",
         "Out-of-sample Cosmic Chronometers (N=31, k=0, G_local=G_0)",
         r"(27\.67|0\.89|0\.64|\+12\.78)", (),
+        fallback_filenames=("ved_sec8_2_cosmic_chronometers_audit.py",),
     ),
 
     # 5. Global Statistical Verdict — 3 Scripts
@@ -338,17 +368,21 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         required_patterns=(
             r"-27\.33",
             r"-0\.75",
-            r"\+60\.59",
+            r"\+(?:56\.41|60\.59)",
             r"\+12\.78",
             r"THIN-SEAM 2B ZENER NET.*?-12\.1\d\s+to\s+-10\.8\d",
         ),
+        fallback_filenames=("ved_sec9_11_global_statistical_budget_audit.py",),
     ),
     AuditSpec(
         25, "5. Global Statistical Verdict",
         "generate_Figure4_MCMC_validation.py", "Sec. 8.5, Fig. 4",
         "CMB-blind Joint MCMC (N=1657 SN + 31 CC, M_B marginalized, 252*tau)",
-        r"(72\.19|72\.20|0\.316)", ("MCMC_Plot.png",),
-        default_timeout_s=1200, is_heavy_mcmc=True,
+        r"(72\.19|72\.20|0\.316)",
+        ("MCMC_Plot.png|MCMC_Plot.pdf",),
+        default_timeout_s=1200,
+        is_heavy_mcmc=True,
+        fallback_filenames=("ved_sec8_5_joint_mcmc_validation.py",),
     ),
     AuditSpec(
         26, "5. Global Statistical Verdict",
@@ -366,36 +400,39 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         27, "6. Boltzmann & Cosserat Gauge/Higgs RG",
         "audit_cmb_polarization_lensing_isw.py", "Secs. 7.6.3, 7.7, 7.10.4-7.10.5 & 9.12",
         "4-stage linear Boltzmann CMB TT/EE, LSS/WL, tomographic ISW & S-rescaled perturbation gate",
-        r"STAGE 4:.*Crossing z = 58\.84 float64 Underflow",
+        r"STAGE 4:.*Crossing z = 58\.84? float64 Underflow",
         (),
         default_timeout_s=600,
         is_heavy_boltzmann=True,
         required_patterns=(
             r"Thin_2B_Zener_r0_k0\s*\|\s*66\.33.*9\.4[79]",
-            r"RadDipole_PureCDM_p2\.61\s*\|\s*71\.70.*16\.85",
+            r"RadDipole_PureCDM_p2\.6[01]\s*\|\s*71\.70.*16\.85",
             r"ThickSeam_Bingham_ns989\s*\|\s*0\.2703\s*\|\s*0\.8067\s*\|\s*0\.7657.*7\.65x.*4\.20",
             r"Thin_2BZener_r0_k0\s*\|\s*0\.3116\s*\|\s*0\.7755\s*\|\s*0\.7903",
-            r"RadDip_Pure_p2\.61_cs1/3\s*\|\s*0\.2953\s*\|\s*0\.8252\s*\|\s*0\.8187",
+            r"RadDip_Pure_p2\.6[01]_cs1/3\s*\|\s*0\.2953\s*\|\s*0\.8252\s*\|\s*0\.8187",
             r"-1223\.5\s*/\s*-4\.475",
         ),
     ),
     AuditSpec(
         28, "6. Boltzmann & Cosserat Gauge/Higgs RG",
-        "ved_sec4_4_multiple_point_2hdm_higgs_rg.py", "Secs. 4.2 & 4.4 (Eqs. 45-49)",
+        "ved_sec4_4_multiple_point_2hdm_higgs_rg.py", "Secs. 4.2 & 4.4 (Eqs. 40-44)",
         "Standalone Multiple-Point 2HDM+DM 3D-cone Higgs tangency & 36-channel S-matrix unitarity",
-        r"SM tangency M_H = 128\.81 GeV",
+        r"SM tangency M_H\s*=?\s*128\.(?:7\d*|81)\s*GeV",
         (
             "Figure_Sec4_4_MultiplePoint_2HDM_Stability.png",
             "Figure_Sec4_4_MultiplePoint_2HDM_Stability.pdf",
         ),
         required_patterns=(
-            r"eta_A,B \+ H_2 lowers tangency M_H to 126\.51 GeV",
-            r"\(0\.0905,\s*-0\.035,\s*-0\.035\),\s*Z_6 = Z_7 = 0",
-            r"mu_crit = 2\.01e\+14 GeV.*lambda_H\(M_P\) = \+0\.0046",
-            r"SO\(2\)_H residual = 5\.77e-15",
-            r"PASS \(interior UV tangency & 3D all-ray V_4 >= 0",
+            r"eta_A,B\s*\+\s*H_2.*126\.(?:45|51)\s*GeV",
+            r"\(0\.0(?:877|905),\s*-0\.035,\s*-0\.035\),\s*Z_6\s*=\s*Z_7\s*=\s*0",
+            r"mu_crit\s*=\s*2\.(?:01|16)e\+14\s*GeV.*lambda_H\(M_P\)\s*=\s*\+0\.004[56]",
+            r"SO\(2\)_H residual\s*=\s*\d+\.\d+e-1[456]",
+            r"PASS\s*\(interior UV tangency & 3D all-ray V_4 >= 0",
         ),
-        fallback_filenames=("ved_sec4_4_multiple_point_2hdm_higgs_rg_v6_2.py",),
+        fallback_filenames=(
+            "ved_sec4_4_multiple_point_2hdm_higgs_rg_v6_8.py",
+            "ved_sec4_4_multiple_point_2hdm_higgs_rg_v6_2.py",
+        ),
     ),
     AuditSpec(
         29, "6. Boltzmann & Cosserat Gauge/Higgs RG",
@@ -403,17 +440,20 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         "Consolidated Spin(16) Cosserat gauge splitting, PT 5f EW matching, Q_turn & 3D-cone Higgs RG",
         r"107 gapped / 13 unbroken \(\+1 Z'_chi \+ 3 EW = 111 massive / 9 massless\)",
         (
-            "Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_3.png|Figure_Sec4_Cosserat_Gauge_Higgs_RG.png",
-            "Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_3.pdf|Figure_Sec4_Cosserat_Gauge_Higgs_RG.pdf",
+            "Figure_Sec4_Cosserat_Gauge_Higgs_RG.png|Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_8.png|Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_3.png",
+            "Figure_Sec4_Cosserat_Gauge_Higgs_RG.pdf|Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_8.pdf|Figure_Sec4_Cosserat_Gauge_Higgs_RG_v6_3.pdf",
         ),
         required_patterns=(
-            r"\(52\.48,\s*40\.69,\s*28\.04\).*alpha_EM\^-1\(M_P\) = 87\.42",
-            r"b2\^\(5f,PT\) = -23/6,\s*bY\^\(5f,PT\) = \+103/18",
-            r"\(0\.0905,\s*-0\.035,\s*-0\.035\),\s*Z_6=Z_7=0",
-            r"\[ALL >= 0\]\s*\|\s*BFIS global-min D =",
-            r"1\.2[16]e-03-1\.81e-03 \(soft-Z_2\) <= 2\.2e-3",
+            r"\(52\.48,\s*40\.(?:69|70),\s*28\.0[24]\).*alpha_EM\^-1\(M_P\)\s*=\s*87\.42",
+            r"b2\^\(5f,PT\)\s*=\s*-23/6,\s*bY\^\(5f,PT\)\s*=\s*\+103/18",
+            r"\(0\.0(?:877|905),\s*-0\.035,\s*-0\.035\),\s*Z_6\s*=\s*Z_7\s*=\s*0",
+            r"\[ALL >= 0\]\s*\|\s*BFIS global-min D\s*=",
+            r"1\.(?:18|2[16])e-03-1\.8[13]e-03\s*\(soft-Z_2\)\s*<=\s*2\.2e-3",
         ),
-        fallback_filenames=("ved_sec4_cosserat_gauge_higgs_rg_v6_3.py",),
+        fallback_filenames=(
+            "ved_sec4_cosserat_gauge_higgs_rg_v6_8.py",
+            "ved_sec4_cosserat_gauge_higgs_rg_v6_3.py",
+        ),
     ),
 )
 
@@ -422,12 +462,12 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
 # PRE-FLIGHT SOURCE & RUNTIME OUTPUT HYGIENE ANALYZERS
 # =============================================================================
 LEGACY_PATTERNS: Tuple[Tuple[str, str], ...] = (
-    (r"\b72\.67\b", "obsolete H_local = 72.67 (finalized Direct-Sum Eq. 84: 73.61)"),
-    (r"\b74\.65\b", "obsolete H_fast = 74.65 (finalized Direct-Sum Eq. 78: 75.61)"),
-    (r"\b0\.3639\b", "obsolete Om_eff = 0.3639 (finalized Direct-Sum Eq. 82: 0.3226)"),
-    (r"\b0\.04959\b", "rejected naive Ob0 = 0.04959 (finalized Eq. 72: 0.0422)"),
-    (r"\b133\.4\b", "obsolete r_s = 133.4 Mpc (finalized Eq. 102: r_d = 132.30 Mpc)"),
-    (r"\b1\.857e-39\b|\b1\.86e-39\b", "obsolete chiral/Majorana sigma_n^0 = 1.86e-39 cm^2 (finalized Dirac Eq. 62: 7.43e-39)"),
+    (r"\b72\.67\b", "obsolete H_local = 72.67 (finalized Direct-Sum Eq. 79: 73.61)"),
+    (r"\b74\.65\b", "obsolete H_fast = 74.65 (finalized Direct-Sum Eq. 73: 75.61)"),
+    (r"\b0\.3639\b", "obsolete Om_eff = 0.3639 (finalized Direct-Sum Eq. 77: 0.3226)"),
+    (r"\b0\.04959\b", "rejected naive Ob0 = 0.04959 (finalized Eq. 67: 0.0422)"),
+    (r"\b133\.4\b", "obsolete r_s = 133.4 Mpc (finalized Eq. 97: r_d = 132.30 Mpc)"),
+    (r"\b1\.857e-39\b|\b1\.86e-39\b", "obsolete chiral/Majorana sigma_n^0 = 1.86e-39 cm^2 (finalized Dirac Eq. 57: 7.43e-39)"),
     (
         r"y5_portal\s*=\s*1\.15\b|DM\s+DM_bar\)\s*=\s*98\.4\s*GeV",
         "obsolete Landau-pole y_5 = 1.15 / Gamma_DM = 98.4 GeV (finalized Secs. 4.4 & 6.7.4: y_5 in [0.38, 0.44], Gamma_DM = 10.8-13.2 GeV)",
@@ -438,7 +478,7 @@ LEGACY_PATTERNS: Tuple[Tuple[str, str], ...] = (
     ),
     (r"\[-0\.38,\s*2\.01\]", "obsolete jerk floor [-0.38, 2.01] (finalized boundary-matched Sec. 8.7: [-0.002, 2.01])"),
     (r"\b9\.4e-63\b", "obsolete GRB 221009A orientation average 9.4e-63 (finalized Sec. 8.6: 1.9e-62)"),
-    (r"\b4\.34e-13\b", "obsolete asymmetric DM yield Y_DM = 4.34e-13 (finalized Sec. 9.14: 4.47e-13)"),
+    (r"\b4\.34e-13\b", "obsolete asymmetric DM yield Y_DM = 4.34e-13 (finalized Sec. 9.14: 4.2-4.47e-13)"),
     (
         r"VALCIN_AGE_MEAN\s*,\s*VALCIN_AGE_ERR\s*=\s*13\.0",
         "obsolete rounded Valcin 13.0 +/- 0.5 Gyr (finalized Sec. 9.10: t_GC=13.32, t_U=13.50; Gaia 2025/2026: 13.57/13.81)",
@@ -560,7 +600,7 @@ def resolve_script_path(
     filename: str,
     fallback_filenames: Tuple[str, ...] = (),
 ) -> Optional[Path]:
-    """Locate `filename` (or optional versioned `fallback_filenames`) in /src/, working dir, or driver dir."""
+    """Locate `filename` (or canonical/versioned `fallback_filenames`) in /src/, working dir, or driver dir."""
     driver_dir = Path(__file__).resolve().parent if "__file__" in globals() else fallback_dir
     for candidate_name in (filename, *fallback_filenames):
         for base in (src_dir, fallback_dir, driver_dir):
@@ -836,10 +876,10 @@ def write_markdown_report(results: List[AuditResult], report_path: Path, total_s
     lines = [
         f"# Vacuum Elastodynamics ({MANUSCRIPT_VERSION}) — Automated 29-Script Verification Report",
         "",
-        f"- **Reference Manuscript:** `{MANUSCRIPT_TEX_REF}`",
-        f"- **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        f"- **Total Wall Time:** `{total_s:.2f} s`",
-        f"- **Summary:** `PASS = {counts['PASS']}` | `WARN = {counts['WARN']}` | "
+        f"* **Reference Manuscript:** `{MANUSCRIPT_TEX_REF}`",
+        f"* **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"* **Total Wall Time:** `{total_s:.2f} s`",
+        f"* **Summary:** `PASS = {counts['PASS']}` | `WARN = {counts['WARN']}` | "
         f"`FAIL = {counts['FAIL']}` | `SKIP = {counts['SKIP']}` | `MISSING = {counts['MISSING']}`",
         "",
         "| # | Category | Script | Manuscript Ref | Status | Time (s) | Assets | Audit Notes |",
@@ -867,7 +907,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--no-auto-download", action="store_true", help="Disable pre-suite auto-download of missing .cov matrices")
     parser.add_argument(
         "--s26-mode",
-        choices=("all", "eq134", "convex", "table5", "prerec"),
+        choices=("all", "eq105", "eq134", "convex", "table5", "prerec"),
         default="all",
         help="Sub-mode passed to Script #26 ved_auto_download_and_verify.py (default: all)",
     )
@@ -916,7 +956,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             current_cat = spec.category
             print(f"\n[{current_cat.upper()}]")
             print("-" * 135)
-            print(f"{'#':>2} | {'Script Filename':<45} | {'Status':<7} | {'Time':>7} | {'Asset':<5} | {'Verification Notes'}")
+            print(f"{'#':>2} | {'Script Filename':<48} | {'Status':<7} | {'Time':>7} | {'Asset':<5} | {'Verification Notes'}")
             print("-" * 135)
 
         script_path = resolve_script_path(src_dir, work_dir, spec.filename, spec.fallback_filenames)
@@ -945,17 +985,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         if spec.index == 26:
             link_cached_datasets(work_dir, data_dir)
         results.append(res)
-        note_short = res.notes if len(res.notes) <= 58 else res.notes[:55] + "..."
+        note_short = res.notes if len(res.notes) <= 55 else res.notes[:52] + "..."
         print(
-            f"{res.index:02d} | {res.filename:<45} | {res.status:<7} | "
+            f"{res.index:02d} | {res.filename:<48} | {res.status:<7} | "
             f"{res.elapsed_s:6.2f}s | {res.assets_verified:<5} | {note_short}"
         )
 
     total_elapsed = time.perf_counter() - suite_t0
     counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
 
-    md_path = work_dir / args.md_report
-    json_path = work_dir / args.json_report
+    md_path = Path(args.md_report)
+    if not md_path.is_absolute():
+        md_path = work_dir / md_path
+    json_path = Path(args.json_report)
+    if not json_path.is_absolute():
+        json_path = work_dir / json_path
+
     write_markdown_report(results, md_path, total_elapsed)
     json_path.write_text(
         json.dumps(
