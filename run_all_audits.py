@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
-Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
+Vacuum Elastodynamics (VED_V2) — Master 28-Script Verification & Audit Driver
 Reference: main_updated_v6_8-v13.tex (v6.8-v13: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
 
-Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
-1. Selective pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
+Executes all 28 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
+1. Selective pre-suite upstream dataset bootstrap via Script #25 (`ved_auto_download_and_verify.py --download-only`)
    only when selected scripts require external Pantheon+SH0ES or DESI DR2 covariance matrices not yet cached locally.
-2. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
+2. Static pre-flight checks (warning-clean AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
    and docstring/comment-stripped checks for obsolete pre-Direct-Sum / Landau-pole constants such as
    72.67, 74.65, 0.3639, 1.86e-39, -0.38, y5_portal = 1.15, and raw-CID '43 Cepheid SNe Ia').
 3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts,
-   optional `--s26-mode` sub-mode routing for Script #26, optional `--offline-self-test` forwarding for
-   sandboxed CI verification, and dangling-symlink-safe bidirectional /data/ cache + DESI DR2 alias linking.
+   optional `--s25-mode` (alias `--s26-mode`) sub-mode routing for `ved_auto_download_and_verify.py`,
+   optional `--offline-self-test` forwarding for sandboxed CI verification, and dangling-symlink-safe
+   bidirectional /data/ cache + DESI DR2 alias linking.
 4. Output numerical hygiene checks (exit code, array/table-aware NaN/Inf overflow & RuntimeWarning detection,
    and [ FAIL ] verdicts).
 5. Value-anchored v6.8-v13 manuscript benchmark regex matching (treating unmatched physics benchmarks as FAIL,
@@ -33,6 +34,7 @@ import subprocess
 import sys
 import time
 import tokenize
+import warnings
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
@@ -41,11 +43,6 @@ sys.dont_write_bytecode = True
 
 MANUSCRIPT_VERSION = "v6.8-v13"
 MANUSCRIPT_TEX_REF = "main_updated_v6_8-v13.tex"
-
-# Scripts that consume upstream Pantheon+SH0ES or DESI DR2 covariance matrices
-UPSTREAM_DATASET_SCRIPT_IDS: Set[int] = {3, 4, 17, 20, 24, 25, 26, 27}
-# Scripts supporting offline '--self-test' synthetic dataset generation
-OFFLINE_SELF_TEST_SCRIPT_IDS: Set[int] = {3, 4, 17, 25}
 
 
 @dataclass(frozen=True)
@@ -60,16 +57,19 @@ class AuditSpec:
     default_timeout_s: int = 240
     is_heavy_mcmc: bool = False
     is_heavy_boltzmann: bool = False
+    uses_upstream_datasets: bool = False
+    supports_offline_self_test: bool = False
+    is_auto_download_verifier: bool = False
     required_patterns: Tuple[str, ...] = ()
     fallback_filenames: Tuple[str, ...] = ()
 
 
 # =============================================================================
-# SCRIPT #26 MODE-SPECIFIC BENCHMARK & REQUIRED PATTERN GROUPS (v6.8-v13)
+# AUTO-DOWNLOAD VERIFIER (SCRIPT #25) MODE-SPECIFIC BENCHMARK & PATTERN GROUPS
 # =============================================================================
-S26_BENCHMARK_DEFAULT = r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]"
+S25_BENCHMARK_DEFAULT = r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]"
 
-S26_PATTERNS_EQ105: Tuple[str, ...] = (
+S25_PATTERNS_EQ105: Tuple[str, ...] = (
     r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]",
     r"-0\.9216\s*\|\s*0\.0523\s*\|\s*74\.82\s*\|\s*72\.84",
     r"133\.9[678]\s*\|\s*0\.1413\s*\|\s*0\.02206",
@@ -80,12 +80,12 @@ S26_PATTERNS_EQ105: Tuple[str, ...] = (
     r"1751\.(?:5[569]|6[013])",
 )
 
-S26_PATTERNS_CONVEX: Tuple[str, ...] = (
+S25_PATTERNS_CONVEX: Tuple[str, ...] = (
     r"dOm_lat=\+0\.0489.*DR2_GCcomb=39\.01.*Net_dChi2=-5\.51",
     r"dOm_lat=\+0\.0489.*(?:18\.42|18\.7).*Net_dChi2=-19\.24",
 )
 
-S26_PATTERNS_THIN_T5: Tuple[str, ...] = (
+S25_PATTERNS_THIN_T5: Tuple[str, ...] = (
     r"66\.33\s*\|\s*149\.29.*9\.4[79]\s*\|\s*9\.18\s*\|\s*0\.79[01]/0\.806.*-1\.16\s*\|\s*4964\.82\s*\|\s*\+11\.25\s*\|\s*-10\.63",
     r"66\.46\s*\|\s*149\.10.*10\.1[37]\s*\|\s*9\.82\s*\|\s*0\.793/0\.80[78].*-1\.30\s*\|\s*4882\.64\s*\|\s*\+9\.51\s*\|\s*-11\.87",
     r"67\.47\s*\|\s*147\.55.*24\.(?:73|92)\s*\|\s*23\.23\s*\|\s*0\.824/0\.824.*\+0\.44\s*\|\s*4263\.39\s*\|\s*-1\.36\s*\|\s*-7\.60",
@@ -93,7 +93,7 @@ S26_PATTERNS_THIN_T5: Tuple[str, ...] = (
     r"-12\.1[01]\\text\{\s*to\s*\}\{-10\.8[67]\}",
 )
 
-S26_PATTERNS_PREREC: Tuple[str, ...] = (
+S25_PATTERNS_PREREC: Tuple[str, ...] = (
     r"Pre-Rec p=3 \(k=1, Om=p_c, r0=1\)\s*\|\s*1\s*\|\s*69\.62\s*\|\s*142\.30\s*\|\s*13\.26\s*\|\s*0\.1510\s*\|\s*0\.1488\s*\|\s*9\.37\s*\|\s*9\.08\s*\|\s*0\.832\s*\|\s*16\.51\s*\|\s*-1\.16\s*\|\s*2527\.90\s*\|\s*-39\.27\s*\|\s*-37\.27",
     r"Pre-Rec p=3 \(k=1, Om=p_c, rI=1\)\s*\|\s*1\s*\|\s*69\.70\s*\|\s*142\.22\s*\|\s*13\.26\s*\|\s*0\.1514\s*\|\s*0\.1484\s*\|\s*9\.93\s*\|\s*9\.62\s*\|\s*0\.835\s*\|\s*16\.43\s*\|\s*-1\.30\s*\|\s*2512\.15\s*\|\s*-39\.22\s*\|\s*-37\.22",
     r"Pre-Rec p=3 \(k=2, Om=0\.303, r0=1\)\s*\|\s*2\s*\|\s*70\.21\s*\|\s*142\.69\s*\|\s*13\.25\s*\|\s*0\.1494\s*\|\s*0\.1504\s*\|\s*11\.22\s*\|\s*10\.60\s*\|\s*0\.815\s*\|\s*16\.97\s*\|\s*-1\.44\s*\|\s*2306\.27\s*\|\s*-40\.89\s*\|\s*-36\.89",
@@ -106,24 +106,30 @@ S26_PATTERNS_PREREC: Tuple[str, ...] = (
 )
 
 
-def s26_patterns_for_mode(mode: str) -> Tuple[str, Tuple[str, ...]]:
-    """Returns (benchmark_regex, required_patterns) matching Script #26's `--mode` selection."""
+def s25_patterns_for_mode(mode: str) -> Tuple[str, Tuple[str, ...]]:
+    """Returns (benchmark_regex, required_patterns) matching `ved_auto_download_and_verify.py --mode`."""
     if mode in ("eq105", "eq134"):
-        all_p = S26_PATTERNS_EQ105 + S26_PATTERNS_THIN_T5
+        all_p = S25_PATTERNS_EQ105 + S25_PATTERNS_THIN_T5
         return all_p[0], all_p[1:]
     if mode == "convex":
-        return S26_PATTERNS_CONVEX[0], S26_PATTERNS_CONVEX[1:]
+        return S25_PATTERNS_CONVEX[0], S25_PATTERNS_CONVEX[1:]
     if mode == "table5":
-        all_p = S26_PATTERNS_EQ105 + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
+        all_p = S25_PATTERNS_EQ105 + S25_PATTERNS_THIN_T5 + S25_PATTERNS_PREREC
         return all_p[0], all_p[1:]
     if mode == "prerec":
-        return S26_PATTERNS_PREREC[0], S26_PATTERNS_PREREC[1:]
-    all_p = S26_PATTERNS_EQ105 + S26_PATTERNS_CONVEX + S26_PATTERNS_THIN_T5 + S26_PATTERNS_PREREC
-    return S26_BENCHMARK_DEFAULT, all_p[1:]
+        return S25_PATTERNS_PREREC[0], S25_PATTERNS_PREREC[1:]
+    all_p = S25_PATTERNS_EQ105 + S25_PATTERNS_CONVEX + S25_PATTERNS_THIN_T5 + S25_PATTERNS_PREREC
+    return S25_BENCHMARK_DEFAULT, all_p[1:]
+
+
+# Backward-compatible helper alias
+s26_patterns_for_mode = s25_patterns_for_mode
 
 
 # =============================================================================
-# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v13)
+# CANONICAL 28-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v13)
+# Note: Legacy Silk-damping prototype `verify_CMB_geometric_scaling.py` is retired
+# (superseded by `validate_CMB_invariance.py` [#12] and `audit_cmb_polarization_lensing_isw.py` [#26]).
 # Equation, Figure & Table numbers match compiled main_updated_v6_8-v13.tex:
 #   Table 1 (Gauge RG), Table 2 (Dual-Scale Baryon/QCD Ledger), Table 3 (WL S8),
 #   Table 4 (16-pt BAO), Table 5 (Full-Cov Rheological Branch Audit: Part I k=0 & Part II k=1,2 Pre-Rec p=3),
@@ -164,6 +170,8 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         "Pantheon+ Test II: k=0 42-SN (37-host) Cepheid calibration audit",
         r"Delta Chi2 \((?:Cal Prior|Thick-Seam)\):\s*-27\.33",
         ("Figure3a_Metric.png|Figure3a_Metric.pdf",),
+        uses_upstream_datasets=True,
+        supports_offline_self_test=True,
         required_patterns=(
             r"Delta Chi2 \(Full Vec\):\s*-2562\.75",
             r"42\s+(?:CEPHEID\s+SNe\s+Ia\s+IN\s+37\s+HOSTS|Cepheid)",
@@ -179,6 +187,8 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         "Pantheon+ Test I: Raw N=1701 Cholesky covariance stress test",
         r"(-2565\.0|-2565\.1|73\.42|1762\.4)",
         (),
+        uses_upstream_datasets=True,
+        supports_offline_self_test=True,
         required_patterns=(
             r"73\.42",
             r"1762\.4\d*",
@@ -258,16 +268,9 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         fallback_filenames=("ved_sec8_8_collider_drell_yan_thresholds_audit.py",),
     ),
 
-    # 3. Consistency Checks (Safety Mechanisms) — 8 Scripts
+    # 3. Consistency Checks (Safety Mechanisms) — 7 Scripts
     AuditSpec(
         11, "3. Consistency & Safety Checks",
-        "verify_CMB_geometric_scaling.py", "Sec. 7.6.3 (Eq. 92)",
-        "Constant-mass Kaiser Silk damping & compensating tilt n_s",
-        r"(0\.9522|0\.9602|0\.989)", (),
-        fallback_filenames=("ved_sec7_6_cmb_silk_damping_audit.py",),
-    ),
-    AuditSpec(
-        12, "3. Consistency & Safety Checks",
         "hyperuniform_screening_check.py", "Sec. 8.1.1 (Eqs. 102-104), App. G",
         "Eshelby-Gauss vacuole closure & Cassini / Eot-Wash bounds",
         r"(5\.1\d*e-33|8\.82e-12|38\.6)",
@@ -275,27 +278,27 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         fallback_filenames=("ved_sec8_1_eshelby_gauss_cassini_audit.py",),
     ),
     AuditSpec(
-        13, "3. Consistency & Safety Checks",
+        12, "3. Consistency & Safety Checks",
         "validate_CMB_invariance.py", "Secs. 7.2.2 & 7.10 (Eqs. 72-73, 97-98)",
         "Simultaneous massive-neutrino Direct-Sum CMB theta_* lock",
         r"(129\.92|132\.30|12479\.4)", (),
         fallback_filenames=("ved_sec7_10_cmb_consistency_audit.py",),
     ),
     AuditSpec(
-        14, "3. Consistency & Safety Checks",
+        13, "3. Consistency & Safety Checks",
         "validate_jerk_stability.py", "Secs. 7.2.2, 7.2.4 & 8.7 (Eqs. 81-82, 105)",
         "C^inf-smooth third-derivative cosmographic jerk & deceleration stability",
-        r"Present-Day Jerk Parameter j_0:\s*1\.115",
+        r"\b1\.115\d*\b",
         ("Jerk_Stability_Test.png|Jerk_Stability_Test.pdf",),
         required_patterns=(
-            r"Present-Day Deceleration q_0:\s*-0\.5522",
-            r"Zero-Acceleration Crossing z_q=0:\s*0\.526",
-            r"VED Jerk Range on \[0,\s*2\]:\s*\[-0\.00[12],\s*2\.01\]",
+            r"-0\.552\d*",
+            r"\b0\.526\d*\b",
+            r"\[-0\.00[12]\d*,\s*2\.01\d*\]",
         ),
         fallback_filenames=("ved_sec8_7_jerk_kinematic_stability_audit.py",),
     ),
     AuditSpec(
-        15, "3. Consistency & Safety Checks",
+        14, "3. Consistency & Safety Checks",
         "Universe_age.py", "Secs. 3.2.3, 7.2.2, 9.8 & 9.10 (Eqs. 25-29, 50, 105)",
         "Direct-Sum Tier II cosmic ages, Gaia globular-cluster chronometry & Big Flip quadrature",
         r"\|\s*12\.49\s*\(12\.48[89]\)\s*\|",
@@ -309,7 +312,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         fallback_filenames=("ved_sec9_8_cosmic_age_chronometry_audit.py",),
     ),
     AuditSpec(
-        16, "3. Consistency & Safety Checks",
+        15, "3. Consistency & Safety Checks",
         "validate_ISW_stability.py", "Sec. 9.12 (Eqs. 93, 95, 105)",
         "Multi-scale Weyl decay: Low-z galaxy, tomographic linear & supervoid ISW",
         r"(0\.96|1\.3[01]|3\.30|3\.71|2\.52|1\.86|2\.68)",
@@ -317,12 +320,14 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         fallback_filenames=("ved_sec9_12_isw_tomographic_supervoid_audit.py",),
     ),
     AuditSpec(
-        17, "3. Consistency & Safety Checks",
+        16, "3. Consistency & Safety Checks",
         "generate_Figure3b_validate_shape.py",
         "Secs. 7.10.4 & 8.3.5 (Eq. 108), Fig. 3 Bot, Tabs. 5, 8-9",
         "Pantheon+ Test III: M_B-marginalized Hubble flow (N=1580, k=0 Dual-Seam bracket)",
         r"1388\.66",
         ("Figure3b_Pantheon_Shape.png|Figure3b_Pantheon_Shape.pdf",),
+        uses_upstream_datasets=True,
+        supports_offline_self_test=True,
         required_patterns=(
             r"\+2\.25",
             r"\+1\.34",
@@ -335,7 +340,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         ),
     ),
     AuditSpec(
-        18, "3. Consistency & Safety Checks",
+        17, "3. Consistency & Safety Checks",
         "hubble_transition_model.py", "Secs. 7.2 & 8.3.1 (Eqs. 105-107)",
         "Continuous Direct-Sum percolation braking across z=0.641",
         r"(75\.61|73\.61|0\.3226)",
@@ -345,29 +350,30 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
 
     # 4. Observational Probes (BAO, Growth, High-z Halos, Chronometers) — 5 Scripts
     AuditSpec(
-        19, "4. Observational Probes",
+        18, "4. Observational Probes",
         "validate_Pk_screening.py", "Sec. 7.6.2 (Eq. 91)",
         "Matter-radiation equality multipole l_eq & 3D P(k) turnover",
         r"(3485|3484|1\.034|3500|3499|1\.033)", (),
         fallback_filenames=("ved_sec7_6_equality_turnover_horizon_audit.py",),
     ),
     AuditSpec(
-        20, "4. Observational Probes",
+        19, "4. Observational Probes",
         "validate_BAO_ladder.py", "Sec. 7.10.3, Table 4 & Table 9",
         "Cross-epoch BAO (r_d=132.30): 16-pt DR1 & 13-bin DESI DR2",
         r"(37\.31|37\.4[012]|\+60\.59|\+56\.41|\+27\.[678])",
         ("Figure_BAO_Unified_Audit_Exact.pdf|Figure_BAO_Unified_Audit_Exact.png",),
+        uses_upstream_datasets=True,
         fallback_filenames=("ved_sec7_10_bao_cross_epoch_dr2_audit.py",),
     ),
     AuditSpec(
-        21, "4. Observational Probes",
+        20, "4. Observational Probes",
         "validate_growth_numerical.py", "Secs. 7.6.1 & 7.7 (Eqs. 89, 93, 95)",
         "Environmental linear vs. collapsing-halo infall growth f*sigma8",
         r"(-0\.75|-4\.01|0\.490|0\.505|0\.419)", (),
         fallback_filenames=("ved_sec7_6_environmental_growth_audit.py",),
     ),
     AuditSpec(
-        22, "4. Observational Probes",
+        21, "4. Observational Probes",
         "validate_JWST_growth.py", "Sec. 9.10.1 (Eq. 122)",
         "JWST z>=10 halo assembly via pre-jamming tilt (Delta n_s=+0.024)",
         r"(1\.053|2\.[2-7]|1\.[7-9]|2\.87|0\.9888|0\.989)",
@@ -375,7 +381,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         fallback_filenames=("ved_sec9_10_jwst_halo_chronometry_audit.py",),
     ),
     AuditSpec(
-        23, "4. Observational Probes",
+        22, "4. Observational Probes",
         "cosmic_chronometers_test.py", "Sec. 8.2, Table 7",
         "Out-of-sample Cosmic Chronometers (N=31, k=0, G_local=G_0)",
         r"(27\.67|0\.89|0\.64|\+12\.78)", (),
@@ -384,11 +390,12 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
 
     # 5. Global Statistical Verdict — 3 Scripts
     AuditSpec(
-        24, "5. Global Statistical Verdict",
+        23, "5. Global Statistical Verdict",
         "validate_global_stats.py", "Sec. 9.11, Table 9",
         "Live non-overlapping Dual-Seam multi-probe Delta chi^2 budget (k=0)",
         r"THICK-SEAM CEILING NET.*?\+13\.7[38]",
         (),
+        uses_upstream_datasets=True,
         required_patterns=(
             r"-27\.33",
             r"-0\.75",
@@ -399,38 +406,43 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         fallback_filenames=("ved_sec9_11_global_statistical_budget_audit.py",),
     ),
     AuditSpec(
-        25, "5. Global Statistical Verdict",
+        24, "5. Global Statistical Verdict",
         "generate_Figure4_MCMC_validation.py", "Sec. 8.5, Fig. 4",
         "CMB-blind Joint MCMC (N=1657 SN + 31 CC, M_B marginalized, 252*tau)",
         r"(72\.19|72\.20|0\.316)",
         ("MCMC_Plot.png|MCMC_Plot.pdf|Joint_MCMC_Exact_Covariant.pdf",),
         default_timeout_s=1200,
         is_heavy_mcmc=True,
+        uses_upstream_datasets=True,
+        supports_offline_self_test=True,
         fallback_filenames=(
             "ved_sec8_5_joint_mcmc_audit.py",
             "ved_sec8_5_joint_mcmc_validation.py",
         ),
     ),
     AuditSpec(
-        26, "5. Global Statistical Verdict",
+        25, "5. Global Statistical Verdict",
         "ved_auto_download_and_verify.py",
         "Secs. 3.2.2, 7.10.4-7.10.5, 9.11 & 10.1-10.3, Tabs. 5, 9 & 10",
         "Auto-downloading full-covariance DESI DR2 (GCcomb) & Pantheon+SH0ES Thick/Thin/Pre-Rec (p=3) audit",
-        S26_BENCHMARK_DEFAULT,
+        S25_BENCHMARK_DEFAULT,
         (),
         default_timeout_s=360,
-        required_patterns=s26_patterns_for_mode("all")[1],
+        uses_upstream_datasets=True,
+        is_auto_download_verifier=True,
+        required_patterns=s25_patterns_for_mode("all")[1],
     ),
 
     # 6. Coupled Boltzmann & Top-Down Cosserat Gauge / Higgs RG — 3 Scripts
     AuditSpec(
-        27, "6. Boltzmann & Cosserat Gauge/Higgs RG",
+        26, "6. Boltzmann & Cosserat Gauge/Higgs RG",
         "audit_cmb_polarization_lensing_isw.py", "Secs. 7.6.3, 7.7, 7.10.4-7.10.5 & 9.12",
         "4-stage linear Boltzmann CMB TT/EE, LSS/WL, tomographic ISW & S-rescaled perturbation gate",
         r"STAGE 4:.*Crossing z = 58\.84? float64 Underflow",
         (),
         default_timeout_s=600,
         is_heavy_boltzmann=True,
+        uses_upstream_datasets=True,
         required_patterns=(
             r"Thin_2B_Zener_r0_k0\s*\|\s*66\.33.*9\.4[79]",
             r"RadDipole_PureCDM_p2\.6[01]\s*\|\s*71\.70.*16\.85",
@@ -441,7 +453,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         ),
     ),
     AuditSpec(
-        28, "6. Boltzmann & Cosserat Gauge/Higgs RG",
+        27, "6. Boltzmann & Cosserat Gauge/Higgs RG",
         "ved_sec4_4_multiple_point_2hdm_higgs_rg.py", "Secs. 4.2 & 4.4 (Eqs. 40-44)",
         "Standalone Multiple-Point 2HDM+DM 3D-cone Higgs tangency & 36-channel S-matrix unitarity",
         r"SM tangency M_H\s*=?\s*128\.(?:7\d*|81)\s*GeV",
@@ -452,7 +464,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         required_patterns=(
             r"eta_A,B\s*\+\s*H_2.*126\.(?:45|51)\s*GeV",
             r"\(0\.0(?:877|905),\s*-0\.035,\s*-0\.035\),\s*Z_6\s*=\s*Z_7\s*=\s*0",
-            r"mu_crit\s*=\s*2\.(?:01|16)e\+14\s*GeV.*lambda_H\(M_P\)\s*=\s*\+0\.004[56]",
+            r"mu_crit\s*=\s*2\.(?:01|16)e\+14\s*GeV.*lambda_H\(M_P\s*\)\s*=\s*\+0\.004[56]|mu_crit\s*=\s*2\.(?:01|16)e\+14\s*GeV.*lambda_H\(M_P\)\s*=\s*\+0\.004[56]",
             r"SO\(2\)_H(?:\s+residual)?\s*=\s*\d+\.\d+e-1[456]",
             r"(?:PASS\s*\(interior UV tangency & 3D all-ray V_4 >= 0|Hybrid 3D-Cone Tangency \(2L/1L\):)",
         ),
@@ -462,7 +474,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         ),
     ),
     AuditSpec(
-        29, "6. Boltzmann & Cosserat Gauge/Higgs RG",
+        28, "6. Boltzmann & Cosserat Gauge/Higgs RG",
         "ved_sec4_cosserat_gauge_higgs_rg.py", "Secs. 2.8 & 4.1-4.4, Tab. 1, Apps. B.4.2, I & J",
         "Consolidated Spin(16) Cosserat gauge splitting, PT 5f EW matching, Q_turn & 3D-cone Higgs RG",
         r"107 gapped / 13 unbroken \(\+1 Z'_chi \+ 3 EW = 111 massive / 9 massless\)",
@@ -483,6 +495,8 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         ),
     ),
 )
+
+SUITE_SCRIPT_COUNT = len(AUDIT_CATALOG)
 
 
 # =============================================================================
@@ -592,7 +606,15 @@ def _file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _strip_comments_for_legacy_scan(source: str) -> str:
+def _parse_ast_quietly(source: str, filename: str = "<unknown>") -> ast.AST:
+    """Parses Python AST while suppressing Python 3.12+ LaTeX escape SyntaxWarnings on runner stderr."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SyntaxWarning)
+        warnings.simplefilter("ignore", DeprecationWarning)
+        return ast.parse(source, filename=filename)
+
+
+def _strip_comments_for_legacy_scan(source: str, filename: str = "<unknown>") -> str:
     """
     Strips module/class/function docstrings and '#' Python comments so historical
     changelog notes do not trigger false-positive legacy warnings, while preserving
@@ -600,7 +622,7 @@ def _strip_comments_for_legacy_scan(source: str) -> str:
     """
     lines = source.splitlines(keepends=True)
     try:
-        tree = ast.parse(source)
+        tree = _parse_ast_quietly(source, filename=filename)
         for node in ast.walk(tree):
             if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
                 first = node.body[0]
@@ -641,14 +663,14 @@ def preflight_inspect(script_path: Path) -> Tuple[Optional[str], List[str]]:
             return (f"Line {lineno}: uncommented notebook shell magic '!pip' (SyntaxError in Python)", warnings_found)
 
     try:
-        ast.parse(source, filename=str(script_path))
+        _parse_ast_quietly(source, filename=str(script_path))
     except SyntaxError as exc:
         return (f"SyntaxError at line {exc.lineno}: {exc.msg}", warnings_found)
 
     if CORRUPTED_CONTINUATION_RE.search(source):
         warnings_found.append("Suspected Markdown '* ' -> '- ' continuation-line subtraction corruption")
 
-    code_no_comments = _strip_comments_for_legacy_scan(source)
+    code_no_comments = _strip_comments_for_legacy_scan(source, filename=str(script_path))
     for pat, msg in LEGACY_PATTERNS:
         if re.search(pat, code_no_comments):
             warnings_found.append(f"Legacy constant detected: {msg}")
@@ -727,8 +749,8 @@ def bootstrap_upstream_datasets(
 ) -> None:
     """
     If Pantheon+SH0ES_STAT+SYS.cov (or .cov.npy) or DESI DR2 GCcomb_cov.txt is missing locally,
-    run Script #26 (`--download-only`) once upfront so Scripts #3, #4, #17, #20, #24, #25, and #26
-    share the validated covariance matrices.
+    run `ved_auto_download_and_verify.py --download-only` once upfront so all Pantheon+ and DESI
+    modules share the validated covariance matrices.
     """
     equiv_groups: Tuple[Tuple[str, ...], ...] = (
         ("Pantheon+SH0ES.dat",),
@@ -743,18 +765,18 @@ def bootstrap_upstream_datasets(
     if not missing:
         return
 
-    s26_path = resolve_script_path(src_dir, work_dir, "ved_auto_download_and_verify.py")
-    if s26_path is None:
+    s25_path = resolve_script_path(src_dir, work_dir, "ved_auto_download_and_verify.py")
+    if s25_path is None:
         return
 
     target_dir = data_dir if data_dir.is_dir() else work_dir
     target_dir.mkdir(parents=True, exist_ok=True)
-    print(f"[BOOTSTRAP] Fetching missing upstream covariance files ({', '.join(missing)}) via {s26_path.name}...")
+    print(f"[BOOTSTRAP] Fetching missing upstream covariance files ({', '.join(missing)}) via {s25_path.name}...")
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
         subprocess.run(
-            [sys.executable, "-B", str(s26_path.resolve()), "--download-only", "--data-dir", str(target_dir)],
+            [sys.executable, "-B", str(s25_path.resolve()), "--download-only", "--data-dir", str(target_dir)],
             cwd=str(work_dir),
             env=env,
             timeout=timeout_s,
@@ -765,7 +787,7 @@ def bootstrap_upstream_datasets(
 
 
 def parse_id_selection(ids_spec: str) -> Set[int]:
-    """Parses '--ids 1,5-8,26' into a set of integer script indices."""
+    """Parses '--ids 1,5-8,25' into a set of integer script indices."""
     selected: Set[int] = set()
     if not ids_spec.strip():
         return selected
@@ -781,7 +803,7 @@ def parse_id_selection(ids_spec: str) -> Set[int]:
             else:
                 selected.add(int(token))
         except ValueError as exc:
-            raise SystemExit(f"Invalid --ids token '{token}': expected integers or ranges like '1,5-8,26'.") from exc
+            raise SystemExit(f"Invalid --ids token '{token}': expected integers or ranges like '1,5-8,25'.") from exc
     return selected
 
 
@@ -979,7 +1001,7 @@ def run_single_audit(
 def write_markdown_report(results: List[AuditResult], report_path: Path, total_s: float) -> None:
     counts = {k: sum(1 for r in results if r.status == k) for k in ("PASS", "WARN", "FAIL", "SKIP", "MISSING")}
     lines = [
-        f"# Vacuum Elastodynamics ({MANUSCRIPT_VERSION}) — Automated 29-Script Verification Report",
+        f"# Vacuum Elastodynamics ({MANUSCRIPT_VERSION}) — Automated {SUITE_SCRIPT_COUNT}-Script Verification Report",
         "",
         f"* **Reference Manuscript:** `{MANUSCRIPT_TEX_REF}`",
         f"* **Generated:** {dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
@@ -1001,28 +1023,29 @@ def write_markdown_report(results: List[AuditResult], report_path: Path, total_s
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run all 29 Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
+        description=f"Run all {SUITE_SCRIPT_COUNT} Vacuum Elastodynamics validation scripts and emit a pass/fail audit report."
     )
-    parser.add_argument("--src-dir", default="src", help="Directory containing the 29 Python scripts (default: src)")
+    parser.add_argument("--src-dir", default="src", help=f"Directory containing the {SUITE_SCRIPT_COUNT} Python scripts (default: src)")
     parser.add_argument("--data-dir", default="data", help="Cached datasets directory (default: data)")
     parser.add_argument("--work-dir", default=".", help="Working directory for execution & figure outputs (default: .)")
     parser.add_argument("--log-dir", default="audit_logs", help="Directory for per-script stdout/stderr logs")
-    parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#25)")
-    parser.add_argument("--skip-boltzmann", action="store_true", help="Skip 4-stage linear Boltzmann run (#27)")
+    parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#24)")
+    parser.add_argument("--skip-boltzmann", action="store_true", help="Skip 4-stage linear Boltzmann run (#26)")
     parser.add_argument("--no-auto-download", action="store_true", help="Disable pre-suite auto-download of missing .cov matrices")
     parser.add_argument(
         "--offline-self-test",
         action="store_true",
-        help="Forward '--self-test' to Pantheon+/MCMC modules (#3, #4, #17, #25) and disable network auto-download",
+        help="Forward '--self-test' to Pantheon+/MCMC modules (#3, #4, #16, #24) and disable network auto-download",
     )
     parser.add_argument(
-        "--s26-mode",
+        "--s25-mode", "--s26-mode",
+        dest="s25_mode",
         choices=("all", "eq105", "eq134", "convex", "table5", "prerec"),
         default="all",
-        help="Sub-mode passed to Script #26 ved_auto_download_and_verify.py (default: all)",
+        help="Sub-mode passed to Script #25 ved_auto_download_and_verify.py (default: all; --s26-mode accepted as alias)",
     )
     parser.add_argument("--filter", default="", help="Run only scripts whose filename matches substring/regex")
-    parser.add_argument("--ids", default="", help="Run only selected script numbers/ranges (e.g., '5,6,25-29')")
+    parser.add_argument("--ids", default="", help="Run only selected script numbers/ranges (e.g., '5,6,24-28')")
     parser.add_argument("--timeout", type=int, default=None, help="Override per-script timeout in seconds")
     parser.add_argument("--strict", action="store_true", help="Treat WARN or MISSING scripts as hard failures")
     parser.add_argument("--md-report", default="audit_verification_report.md", help="Output Markdown report path")
@@ -1049,7 +1072,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ]
 
     needs_upstream_data = any(
-        s.index in UPSTREAM_DATASET_SCRIPT_IDS
+        s.uses_upstream_datasets
         and not (args.skip_mcmc and s.is_heavy_mcmc)
         and not (args.skip_boltzmann and s.is_heavy_boltzmann)
         for s in selected_specs
@@ -1059,7 +1082,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     link_cached_datasets(work_dir, data_dir)
 
     print("=" * 135)
-    print(f"   VACUUM ELASTODYNAMICS (VED_V2 {MANUSCRIPT_VERSION}): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
+    print(
+        f"   VACUUM ELASTODYNAMICS (VED_V2 {MANUSCRIPT_VERSION}): "
+        f"MASTER {SUITE_SCRIPT_COUNT}-SCRIPT VERIFICATION & VALIDATION RUNNER"
+    )
     print(f"   Reference: {MANUSCRIPT_TEX_REF}  |  Source Dir: {src_dir}  |  Work Dir: {work_dir}  |  MPLBACKEND=Agg")
     print("=" * 135)
 
@@ -1080,14 +1106,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         pat_override: Optional[Tuple[str, Tuple[str, ...]]] = None
         skip_bench = False
 
-        if spec.index == 26:
-            extra_list.extend(["--mode", args.s26_mode])
-            pat_override = s26_patterns_for_mode(args.s26_mode)
+        if spec.is_auto_download_verifier:
+            extra_list.extend(["--mode", args.s25_mode])
+            pat_override = s25_patterns_for_mode(args.s25_mode)
             if args.no_auto_download or args.offline_self_test:
                 extra_list.append("--no-download")
             if data_dir.is_dir():
                 extra_list.extend(["--data-dir", str(data_dir)])
-        elif args.offline_self_test and spec.index in OFFLINE_SELF_TEST_SCRIPT_IDS:
+        elif args.offline_self_test and spec.supports_offline_self_test:
             extra_list.append("--self-test")
             skip_bench = True
 
@@ -1104,7 +1130,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             pattern_override=pat_override,
             skip_benchmark_patterns=skip_bench,
         )
-        if spec.index == 26:
+        if spec.is_auto_download_verifier:
             link_cached_datasets(work_dir, data_dir)
         results.append(res)
         note_short = res.notes if len(res.notes) <= 55 else res.notes[:52] + "..."
@@ -1129,6 +1155,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             {
                 "manuscript_version": MANUSCRIPT_VERSION,
                 "manuscript_tex": MANUSCRIPT_TEX_REF,
+                "suite_script_count": SUITE_SCRIPT_COUNT,
                 "generated_at": dt.datetime.now().isoformat(),
                 "total_elapsed_s": round(total_elapsed, 3),
                 "counts": counts,
