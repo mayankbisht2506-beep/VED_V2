@@ -203,7 +203,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"0\.000000\s*(?:(?:tree-level\s+)?inelastic\s+)?events",
             r"10\.(?:78|8)\s*-\s*13\.(?:1\d*|2)\s*GeV",
         ),
-        fallback_filenames=("ved_sec6_6_dm_xenon_argon_portal_audit.py",),
+        fallback_filenames=("ved_sec6_6_7_dark_matter_recoil_audit.py", "ved_sec6_6_dm_xenon_argon_portal_audit.py"),
     ),
     AuditSpec(
         7, "2. Microphysics & Dark Sector",
