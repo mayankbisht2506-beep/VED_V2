@@ -150,13 +150,13 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         3, "1. Core Resolution (H0 & S8)",
         "generate_Figure3a_tension.py", "Sec. 8.3.4, Fig. 3 Top, Tabs. 8-9",
         "Pantheon+ Test II: k=0 42-SN (37-host) Cepheid calibration audit",
-        r"Delta Chi2 \(Cal Prior\):\s*-27\.33",
+        r"Delta Chi2 \((?:Cal Prior|Thick-Seam)\):\s*-27\.33",
         ("Figure3a_Metric.png|Figure3a_Metric.pdf",),
         required_patterns=(
             r"Delta Chi2 \(Full Vec\):\s*-2562\.75",
             r"42\s+(?:CEPHEID\s+SNe\s+Ia\s+IN\s+37\s+HOSTS|Cepheid)",
         ),
-        fallback_filenames=("ved_sec8_3_pantheon_cepheid_calibration_audit.py",),
+        fallback_filenames=("ved_sec8_3_pantheon_test2_calibration_audit.py", "ved_sec8_3_pantheon_cepheid_calibration_audit.py"),
     ),
     AuditSpec(
         4, "1. Core Resolution (H0 & S8)",
@@ -169,7 +169,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"1762\.4\d*",
             r"-2565\.(?:05|1)",
         ),
-        fallback_filenames=("ved_sec8_3_pantheon_raw_stress_audit.py",),
+        fallback_filenames=("ved_sec8_3_pantheon_test1_stress_audit.py", "ved_sec8_3_pantheon_raw_stress_audit.py"),
     ),
 
     # 2. Microphysics, Dark Sector & Fundamental Constants — 6 Scripts
@@ -308,7 +308,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"1386\.02.*-1\.29",
             r"1386\.16.*-1\.15",
         ),
-        fallback_filenames=("ved_sec8_3_pantheon_hubble_flow_shape_audit.py",),
+        fallback_filenames=("ved_sec8_3_pantheon_test3_shape_audit.py", "ved_sec8_3_pantheon_hubble_flow_shape_audit.py"),
     ),
     AuditSpec(
         18, "3. Consistency & Safety Checks",
