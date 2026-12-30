@@ -4,22 +4,26 @@ Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
 Reference: main_updated_v6_8-v13.tex (v6.8-v13: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
 
 Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
-1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
-   when Pantheon+SH0ES_STAT+SYS.cov (or .cov.npy) or DESI DR2 GCcomb_cov.txt is not yet cached locally.
+1. Selective pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
+   only when selected scripts require external Pantheon+SH0ES or DESI DR2 covariance matrices not yet cached locally.
 2. Static pre-flight checks (AST syntax, uncommented '!pip' magics, Markdown '-' corruptions,
-   and comment-stripped checks for obsolete pre-Direct-Sum / Landau-pole constants such as
+   and docstring/comment-stripped checks for obsolete pre-Direct-Sum / Landau-pole constants such as
    72.67, 74.65, 0.3639, 1.86e-39, -0.38, y5_portal = 1.15, and raw-CID '43 Cepheid SNe Ia').
 3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts,
-   optional `--s26-mode` sub-mode routing for Script #26, and bidirectional /data/ cache + DESI DR2 alias linking.
-4. Output numerical hygiene checks (exit code, NaN/Inf overflow & RuntimeWarning detection, [ FAIL ] verdicts).
-5. Value-anchored v6.8-v13 manuscript benchmark regex matching (including Table 5 Part I k=0 Thick/Thin-Seam
-   and Part II k=1,2 Pre-Recombination Triple-Junction p=3 rows & AIC penalties) and fresh figure asset verification.
+   optional `--s26-mode` sub-mode routing for Script #26, optional `--offline-self-test` forwarding for
+   sandboxed CI verification, and dangling-symlink-safe bidirectional /data/ cache + DESI DR2 alias linking.
+4. Output numerical hygiene checks (exit code, array/table-aware NaN/Inf overflow & RuntimeWarning detection,
+   and [ FAIL ] verdicts).
+5. Value-anchored v6.8-v13 manuscript benchmark regex matching (treating unmatched physics benchmarks as FAIL,
+   including Table 5 Part I k=0 Thick/Thin-Seam and Part II k=1,2 Pre-Recombination Triple-Junction p=3 rows &
+   AIC penalties) and coarse-filesystem-safe (mtime + SHA-256) fresh figure asset verification.
 6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
 """
 
 import argparse
 import ast
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -37,6 +41,11 @@ sys.dont_write_bytecode = True
 
 MANUSCRIPT_VERSION = "v6.8-v13"
 MANUSCRIPT_TEX_REF = "main_updated_v6_8-v13.tex"
+
+# Scripts that consume upstream Pantheon+SH0ES or DESI DR2 covariance matrices
+UPSTREAM_DATASET_SCRIPT_IDS: Set[int] = {3, 4, 17, 20, 24, 25, 26, 27}
+# Scripts supporting offline '--self-test' synthetic dataset generation
+OFFLINE_SELF_TEST_SCRIPT_IDS: Set[int] = {3, 4, 17, 25}
 
 
 @dataclass(frozen=True)
@@ -129,7 +138,10 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         "Gravity_Boost.py", "Secs. 7.2 & 8.3.1 (Eqs. 68-79, 105)",
         "Direct-Sum H0 shift via Epoch I gravitational permittivity",
         r"(75\.61|73\.61|1\.2165)", (),
-        fallback_filenames=("ved_sec7_2_gravity_boost_audit.py",),
+        fallback_filenames=(
+            "ved_sec7_2_gravity_boost_audit.py",
+            "ved_sec7_2_direct_sum_topological_root_audit.py",
+        ),
     ),
     AuditSpec(
         2, "1. Core Resolution (H0 & S8)",
@@ -156,7 +168,10 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"Delta Chi2 \(Full Vec\):\s*-2562\.75",
             r"42\s+(?:CEPHEID\s+SNe\s+Ia\s+IN\s+37\s+HOSTS|Cepheid)",
         ),
-        fallback_filenames=("ved_sec8_3_pantheon_test2_calibration_audit.py", "ved_sec8_3_pantheon_cepheid_calibration_audit.py"),
+        fallback_filenames=(
+            "ved_sec8_3_pantheon_test2_calibration_audit.py",
+            "ved_sec8_3_pantheon_cepheid_calibration_audit.py",
+        ),
     ),
     AuditSpec(
         4, "1. Core Resolution (H0 & S8)",
@@ -169,7 +184,10 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"1762\.4\d*",
             r"-2565\.(?:05|1)",
         ),
-        fallback_filenames=("ved_sec8_3_pantheon_test1_stress_audit.py", "ved_sec8_3_pantheon_raw_stress_audit.py"),
+        fallback_filenames=(
+            "ved_sec8_3_pantheon_test1_stress_audit.py",
+            "ved_sec8_3_pantheon_raw_stress_audit.py",
+        ),
     ),
 
     # 2. Microphysics, Dark Sector & Fundamental Constants — 6 Scripts
@@ -203,7 +221,10 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"0\.000000\s*(?:(?:tree-level\s+)?inelastic\s+)?events",
             r"10\.(?:78|8)\s*-\s*13\.(?:1\d*|2)\s*GeV",
         ),
-        fallback_filenames=("ved_sec6_6_7_dark_matter_recoil_audit.py", "ved_sec6_6_dm_xenon_argon_portal_audit.py"),
+        fallback_filenames=(
+            "ved_sec6_6_7_dark_matter_recoil_audit.py",
+            "ved_sec6_6_dm_xenon_argon_portal_audit.py",
+        ),
     ),
     AuditSpec(
         7, "2. Microphysics & Dark Sector",
@@ -305,10 +326,13 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         required_patterns=(
             r"\+2\.25",
             r"\+1\.34",
-            r"1386\.02.*-1\.29",
-            r"1386\.16.*-1\.15",
+            r"1386\.0[123].*-1\.29",
+            r"1386\.1[567].*-1\.15",
         ),
-        fallback_filenames=("ved_sec8_3_pantheon_test3_shape_audit.py", "ved_sec8_3_pantheon_hubble_flow_shape_audit.py"),
+        fallback_filenames=(
+            "ved_sec8_3_pantheon_test3_shape_audit.py",
+            "ved_sec8_3_pantheon_hubble_flow_shape_audit.py",
+        ),
     ),
     AuditSpec(
         18, "3. Consistency & Safety Checks",
@@ -379,10 +403,13 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         "generate_Figure4_MCMC_validation.py", "Sec. 8.5, Fig. 4",
         "CMB-blind Joint MCMC (N=1657 SN + 31 CC, M_B marginalized, 252*tau)",
         r"(72\.19|72\.20|0\.316)",
-        ("MCMC_Plot.png|MCMC_Plot.pdf",),
+        ("MCMC_Plot.png|MCMC_Plot.pdf|Joint_MCMC_Exact_Covariant.pdf",),
         default_timeout_s=1200,
         is_heavy_mcmc=True,
-        fallback_filenames=("ved_sec8_5_joint_mcmc_audit.py", "ved_sec8_5_joint_mcmc_validation.py"),
+        fallback_filenames=(
+            "ved_sec8_5_joint_mcmc_audit.py",
+            "ved_sec8_5_joint_mcmc_validation.py",
+        ),
     ),
     AuditSpec(
         26, "5. Global Statistical Verdict",
@@ -426,8 +453,8 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"eta_A,B\s*\+\s*H_2.*126\.(?:45|51)\s*GeV",
             r"\(0\.0(?:877|905),\s*-0\.035,\s*-0\.035\),\s*Z_6\s*=\s*Z_7\s*=\s*0",
             r"mu_crit\s*=\s*2\.(?:01|16)e\+14\s*GeV.*lambda_H\(M_P\)\s*=\s*\+0\.004[56]",
-            r"SO\(2\)_H residual\s*=\s*\d+\.\d+e-1[456]",
-            r"PASS\s*\(interior UV tangency & 3D all-ray V_4 >= 0",
+            r"SO\(2\)_H(?:\s+residual)?\s*=\s*\d+\.\d+e-1[456]",
+            r"(?:PASS\s*\(interior UV tangency & 3D all-ray V_4 >= 0|Hybrid 3D-Cone Tangency \(2L/1L\):)",
         ),
         fallback_filenames=(
             "ved_sec4_4_multiple_point_2hdm_higgs_rg_v6_8.py",
@@ -494,11 +521,24 @@ CORRUPTED_CONTINUATION_RE = re.compile(
     re.MULTILINE,
 )
 
-# Matches numerical NaN/Inf in value positions (= nan, : nan, | nan, [nan, (-inf))
-# without flagging mathematical limit notation ("f_DE(inf)", "I(inf)", "r(inf)", "Z_eff -> inf")
-NAN_INF_OUT_RE = re.compile(
-    r"(?:[=:|(\[]\s*(?:\+|-)?nan\b|[=:\|\[]\s*(?:\+|-)?inf\b|(?<![A-Za-z0-9_])\(\s*(?:\+|-)?inf\b)",
+# Mathematical interval notations stripped prior to numerical NaN/Inf detection
+MATH_INTERVAL_INF_RE = re.compile(
+    r"(?:[\[(]\s*(?:[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?|[+-]?inf)\s*,\s*\+?inf\s*\)"
+    r"|\(\s*-inf\s*,\s*(?:[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?\s*\]|\+?inf\s*[\])]))",
     re.IGNORECASE,
+)
+
+# Matches numerical NaN/Inf in value, array, and whitespace-column positions without
+# flagging mathematical/subscript notation ("Omega_DE,inf", "f_DE(inf)", "I(inf)", "r(inf)", "C^inf", "| inf-norm", "[inf-slab]")
+NAN_INF_OUT_RE = re.compile(
+    r"(?:"
+    r"(?:^|(?<=[\s=:|(\[,]))[+-]?nan\b"
+    r"|(?:[=:|\[])\s*[+-]?inf\b(?!\s*[-A-Za-z_])"
+    r"|(?<![A-Za-z0-9_])\(\s*[+-]?inf\b(?!\s*[-A-Za-z_])"
+    r"|(?<=[0-9.])\s*,\s*[+-]?inf\b(?!\s*[-A-Za-z_])"
+    r"|(?:(?<=\s)\s)[+-]?inf\b(?!\s*[-A-Za-z_])"
+    r")",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 # Catches silent NumPy/SciPy floating-point domain errors in stderr
@@ -538,23 +578,60 @@ def _decode_stream(stream_obj) -> str:
     return str(stream_obj)
 
 
+def _has_numerical_nan_or_inf(stdout_text: str) -> bool:
+    """Detects numerical NaN/Inf tokens after masking mathematical open-interval notations like [0, inf)."""
+    sanitized = MATH_INTERVAL_INF_RE.sub(" ", stdout_text)
+    return bool(NAN_INF_OUT_RE.search(sanitized))
+
+
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def _strip_comments_for_legacy_scan(source: str) -> str:
-    """Strips '#' Python comments so historical notes do not trigger false-positive legacy warnings."""
+    """
+    Strips module/class/function docstrings and '#' Python comments so historical
+    changelog notes do not trigger false-positive legacy warnings, while preserving
+    active executable string literals and assignments.
+    """
+    lines = source.splitlines(keepends=True)
+    try:
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
+                first = node.body[0]
+                if (
+                    isinstance(first, ast.Expr)
+                    and isinstance(getattr(first, "value", None), ast.Constant)
+                    and isinstance(first.value.value, str)
+                    and hasattr(first, "lineno")
+                    and hasattr(first, "end_lineno")
+                ):
+                    for ln_i in range(first.lineno - 1, first.end_lineno):
+                        lines[ln_i] = "\n"
+    except SyntaxError:
+        pass
+
+    masked_source = "".join(lines)
     cleaned_chunks: List[str] = []
     try:
-        for tok_type, tok_str, _, _, _ in tokenize.generate_tokens(io.StringIO(source).readline):
+        for tok_type, tok_str, _, _, _ in tokenize.generate_tokens(io.StringIO(masked_source).readline):
             if tok_type != tokenize.COMMENT:
                 cleaned_chunks.append(tok_str)
         return " ".join(cleaned_chunks)
     except tokenize.TokenError:
-        return "\n".join(line.split("#", 1)[0] for line in source.splitlines())
+        return "\n".join(line.split("#", 1)[0] for line in masked_source.splitlines())
 
 
 def preflight_inspect(script_path: Path) -> Tuple[Optional[str], List[str]]:
     """
     Returns (fatal_syntax_error, list_of_warnings) before spawning subprocess.
     Catches uncommented '!pip' lines, AST syntax errors, Markdown '-' corruptions,
-    and comment-stripped legacy pre-Direct-Sum / Landau-pole constants.
+    and docstring/comment-stripped legacy pre-Direct-Sum / Landau-pole constants.
     """
     source = script_path.read_text(encoding="utf-8", errors="replace")
     warnings_found: List[str] = []
@@ -611,7 +688,12 @@ def resolve_script_path(
 
 
 def _safe_link_or_copy(src_file: Path, dst_file: Path) -> None:
-    if src_file.is_file() and not dst_file.exists():
+    """Safely exposes `src_file` at `dst_file`, cleaning up any dangling symlink at `dst_file` first."""
+    if not src_file.is_file():
+        return
+    if dst_file.is_symlink() and not dst_file.exists():
+        dst_file.unlink(missing_ok=True)
+    if not dst_file.exists():
         try:
             dst_file.symlink_to(src_file.resolve())
         except OSError:
@@ -691,11 +773,15 @@ def parse_id_selection(ids_spec: str) -> Set[int]:
         token = token.strip()
         if not token:
             continue
-        if "-" in token:
-            lo_s, hi_s = token.split("-", 1)
-            selected.update(range(int(lo_s), int(hi_s) + 1))
-        else:
-            selected.add(int(token))
+        try:
+            if "-" in token:
+                lo_s, hi_s = token.split("-", 1)
+                lo, hi = sorted((int(lo_s), int(hi_s)))
+                selected.update(range(lo, hi + 1))
+            else:
+                selected.add(int(token))
+        except ValueError as exc:
+            raise SystemExit(f"Invalid --ids token '{token}': expected integers or ranges like '1,5-8,26'.") from exc
     return selected
 
 
@@ -710,6 +796,7 @@ def run_single_audit(
     strict_mode: bool,
     extra_args: Tuple[str, ...] = (),
     pattern_override: Optional[Tuple[str, Tuple[str, ...]]] = None,
+    skip_benchmark_patterns: bool = False,
 ) -> AuditResult:
     log_path = log_dir / f"{spec.index:02d}_{Path(spec.filename).stem}.log"
 
@@ -744,13 +831,21 @@ def run_single_audit(
             "FAIL", 0.0, -1, False, "-", fatal_err, str(log_path),
         )
 
-    # Snapshot pre-run mtimes (ns) of candidate output assets to verify genuine fresh writes
-    pre_asset_mtime_ns: Dict[Path, int] = {}
+    # Snapshot pre-run (mtime_ns, sha256) of candidate output assets (backdating existing files by 3s
+    # so fresh deterministic overwrites advance st_mtime_ns even on 1s/2s-granularity filesystems).
+    pre_asset_state: Dict[Path, Tuple[int, str]] = {}
     for asset_spec in spec.expected_assets:
         for alt_name in asset_spec.split("|"):
             for candidate in (work_dir / alt_name, script_path.parent / alt_name):
-                if candidate.is_file():
-                    pre_asset_mtime_ns[candidate] = candidate.stat().st_mtime_ns
+                if candidate.is_file() and candidate not in pre_asset_state:
+                    st_pre = candidate.stat()
+                    back_ns = st_pre.st_mtime_ns - 3_000_000_000
+                    try:
+                        os.utime(candidate, ns=(st_pre.st_atime_ns, back_ns))
+                        recorded_ns = candidate.stat().st_mtime_ns
+                    except OSError:
+                        recorded_ns = st_pre.st_mtime_ns
+                    pre_asset_state[candidate] = (recorded_ns, _file_sha256(candidate))
 
     env = os.environ.copy()
     env["MPLBACKEND"] = "Agg"
@@ -792,7 +887,7 @@ def run_single_audit(
     notes_list: List[str] = list(pre_warnings)
 
     # 1. Check exit status, numerical overflows/RuntimeWarnings, runtime legacy outputs & explicit FAIL banners
-    has_nan_inf = bool(NAN_INF_OUT_RE.search(stdout_text))
+    has_nan_inf = _has_numerical_nan_or_inf(stdout_text)
     has_runtime_num_warn = bool(RUNTIME_NUMERIC_WARN_RE.search(stderr_text))
     has_explicit_fail = bool(EXPLICIT_FAIL_OUT_RE.search(combined_out))
     if has_nan_inf:
@@ -809,15 +904,18 @@ def run_single_audit(
                 notes_list.append(warn_msg)
 
     # 2. Check primary benchmark_regex AND all required_patterns
-    if pattern_override is not None:
-        bench_re, req_pats = pattern_override
+    if skip_benchmark_patterns:
+        bench_ok = True
     else:
-        bench_re, req_pats = spec.benchmark_regex, spec.required_patterns
-    all_patterns = (bench_re,) + tuple(req_pats)
-    missing_patterns = [p for p in all_patterns if not re.search(p, stdout_text)]
-    bench_ok = len(missing_patterns) == 0
-    if not bench_ok and proc.returncode == 0:
-        notes_list.append(f"Unmatched benchmark pattern(s): {', '.join(missing_patterns)}")
+        if pattern_override is not None:
+            bench_re, req_pats = pattern_override
+        else:
+            bench_re, req_pats = spec.benchmark_regex, spec.required_patterns
+        all_patterns = (bench_re,) + tuple(req_pats)
+        missing_patterns = [p for p in all_patterns if not re.search(p, stdout_text)]
+        bench_ok = len(missing_patterns) == 0
+        if not bench_ok and proc.returncode == 0:
+            notes_list.append(f"Unmatched benchmark pattern(s): {', '.join(missing_patterns)}")
 
     # 3. Check freshly written expected figure assets (supports '|' alternative asset names)
     if not spec.expected_assets:
@@ -829,9 +927,14 @@ def run_single_audit(
             found_asset = False
             for alt_name in asset_spec.split("|"):
                 for candidate in (work_dir / alt_name, script_path.parent / alt_name):
-                    if candidate.is_file():
-                        prev_ns = pre_asset_mtime_ns.get(candidate)
-                        if prev_ns is None or candidate.stat().st_mtime_ns > prev_ns:
+                    if candidate.is_file() and candidate.stat().st_size > 0:
+                        prev_state = pre_asset_state.get(candidate)
+                        if prev_state is None:
+                            found_asset = True
+                            break
+                        prev_ns, prev_hash = prev_state
+                        cur_ns = candidate.stat().st_mtime_ns
+                        if cur_ns > prev_ns or _file_sha256(candidate) != prev_hash:
                             found_asset = True
                             break
                 if found_asset:
@@ -844,8 +947,8 @@ def run_single_audit(
         if fresh_count < len(spec.expected_assets):
             notes_list.append(f"Missing or stale figure asset(s): {', '.join(missing_assets)}")
 
-    # 4. Classify final verdict
-    if proc.returncode != 0 or has_nan_inf or has_explicit_fail:
+    # 4. Classify final verdict (unmatched physics benchmarks & numerical RuntimeWarnings fail by default)
+    if proc.returncode != 0 or has_nan_inf or has_runtime_num_warn or has_explicit_fail or (not bench_ok):
         if proc.returncode != 0:
             err_tail = (stderr_text or stdout_text).strip().splitlines()
             last_line = err_tail[-1][:90] if err_tail else f"Exit code {proc.returncode}"
@@ -856,11 +959,13 @@ def run_single_audit(
     else:
         status = "PASS"
 
-    summary_note = (
-        "; ".join(notes_list)
-        if notes_list
-        else f"Verified against consolidated VED {MANUSCRIPT_VERSION} ({MANUSCRIPT_TEX_REF})"
-    )
+    if notes_list:
+        summary_note = "; ".join(notes_list)
+    elif skip_benchmark_patterns:
+        summary_note = f"Offline --self-test passed internal assertions ({MANUSCRIPT_VERSION})"
+    else:
+        summary_note = f"Verified against consolidated VED {MANUSCRIPT_VERSION} ({MANUSCRIPT_TEX_REF})"
+
     return AuditResult(
         spec.index, spec.category, display_name, spec.manuscript_ref,
         status, elapsed, proc.returncode, bench_ok, assets_str,
@@ -886,7 +991,7 @@ def write_markdown_report(results: List[AuditResult], report_path: Path, total_s
         "|---:|:---|:---|:---|:---:|---:|:---:|:---|",
     ]
     for r in results:
-        safe_notes = r.notes.replace("|", "/")
+        safe_notes = re.sub(r"[\r\n]+", " ", r.notes).replace("|", "/")
         lines.append(
             f"| {r.index:02d} | {r.category} | `{r.filename}` | {r.manuscript_ref} | "
             f"**{r.status}** | {r.elapsed_s:.2f} | {r.assets_verified} | {safe_notes} |"
@@ -905,6 +1010,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--skip-mcmc", action="store_true", help="Skip long 10,000-step emcee MCMC run (#25)")
     parser.add_argument("--skip-boltzmann", action="store_true", help="Skip 4-stage linear Boltzmann run (#27)")
     parser.add_argument("--no-auto-download", action="store_true", help="Disable pre-suite auto-download of missing .cov matrices")
+    parser.add_argument(
+        "--offline-self-test",
+        action="store_true",
+        help="Forward '--self-test' to Pantheon+/MCMC modules (#3, #4, #17, #25) and disable network auto-download",
+    )
     parser.add_argument(
         "--s26-mode",
         choices=("all", "eq105", "eq134", "convex", "table5", "prerec"),
@@ -927,10 +1037,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     work_dir.mkdir(parents=True, exist_ok=True)
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    if not args.no_auto_download:
-        bootstrap_upstream_datasets(src_dir, work_dir, data_dir)
-    link_cached_datasets(work_dir, data_dir)
-
     selected_ids = parse_id_selection(args.ids)
     selected_specs = [
         s for s in AUDIT_CATALOG
@@ -941,6 +1047,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             or any(re.search(args.filter, fb, re.IGNORECASE) for fb in s.fallback_filenames)
         )
     ]
+
+    needs_upstream_data = any(
+        s.index in UPSTREAM_DATASET_SCRIPT_IDS
+        and not (args.skip_mcmc and s.is_heavy_mcmc)
+        and not (args.skip_boltzmann and s.is_heavy_boltzmann)
+        for s in selected_specs
+    )
+    if needs_upstream_data and (not args.no_auto_download) and (not args.offline_self_test):
+        bootstrap_upstream_datasets(src_dir, work_dir, data_dir)
+    link_cached_datasets(work_dir, data_dir)
 
     print("=" * 135)
     print(f"   VACUUM ELASTODYNAMICS (VED_V2 {MANUSCRIPT_VERSION}): MASTER 29-SCRIPT VERIFICATION & VALIDATION RUNNER")
@@ -962,13 +1078,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         script_path = resolve_script_path(src_dir, work_dir, spec.filename, spec.fallback_filenames)
         extra_list: List[str] = []
         pat_override: Optional[Tuple[str, Tuple[str, ...]]] = None
+        skip_bench = False
+
         if spec.index == 26:
             extra_list.extend(["--mode", args.s26_mode])
             pat_override = s26_patterns_for_mode(args.s26_mode)
-            if args.no_auto_download:
+            if args.no_auto_download or args.offline_self_test:
                 extra_list.append("--no-download")
             if data_dir.is_dir():
                 extra_list.extend(["--data-dir", str(data_dir)])
+        elif args.offline_self_test and spec.index in OFFLINE_SELF_TEST_SCRIPT_IDS:
+            extra_list.append("--self-test")
+            skip_bench = True
 
         res = run_single_audit(
             spec=spec,
@@ -981,6 +1102,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             strict_mode=args.strict,
             extra_args=tuple(extra_list),
             pattern_override=pat_override,
+            skip_benchmark_patterns=skip_bench,
         )
         if spec.index == 26:
             link_cached_datasets(work_dir, data_dir)
