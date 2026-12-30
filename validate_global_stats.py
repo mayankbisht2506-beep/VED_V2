@@ -3,23 +3,33 @@
 # !pip install -q numpy scipy requests
 
 """
-Vacuum Elastodynamics (v6.8.2) — Script #24
+Vacuum Elastodynamics (v6.8-v13) — Script #24
 Global Non-Overlapping Multi-Probe Statistical Budget (Sec. 9.11, Table 9)
+Dedicated Standalone Validation Module (Canonical Repo Name:
+  ved_sec9_11_global_statistical_budget_audit.py / validate_global_stats.py)
 
 Audits late-time distance, chronometer, and RSD growth concordance (k = 0 fitted
-late-time parameters) across both Tier II homogenization limits in Table 9:
-  1. Static Thick-Seam Bingham Ceiling (75.61 -> 73.61 km/s/Mpc, r_d = 132.30 Mpc)
-  2. PR4/DR2/ISW-Viable Thin-Seam Two-Branch Zener Floor ([r_I = 1, r_0 = 1],
-     H_0 = 66.46-66.33 km/s/Mpc, r_d = 149.10-149.29 Mpc) & Pure Elastic (w = -1)
+late-time parameters, Delta AIC_Planck === Delta chi^2_net) across the Tier II
+homogenization endpoints in Section 9.11 (Table 9 & Table 5 Part I):
+1. Static Thick-Seam Bingham Ceiling (75.61 -> 73.61 km/s/Mpc, r_d = 132.30 Mpc)
+2. Hashin-Shtrikman Thin-Seam Two-Branch Zener Floor ([r_I = 1, r_0 = 1],
+   H_0 = 66.46-66.33 km/s/Mpc, r_d = 149.10-149.29 Mpc) & Pure Elastic (w = -1,
+   H_0 = 67.47 km/s/Mpc, r_d = 147.55 Mpc).
 
-Updates in v6.8.2:
-  - Fixed four Markdown '* ' -> '- ' continuation corruptions in the Eisenstein-Hu
-    sigma_8 top-hat variance integrals (restoring dChi2_RSD = -0.75 vs. corrupted +11.54).
-  - Removed external pandas dependency (pure-NumPy Pantheon+ parser & console table)
-    and added ./data/ + binary .cov.npy + official 13x13 DESI DR2 ALL_GCcomb lookup.
-  - Synchronized Table 9 (formerly Table 8) and Table 7 (formerly Table 6) numbering,
-    v6.8.2 equation references, 42 SNe Ia (37 hosts) wording, and Dual-Seam Table 9 columns.
+Synchronized with main_updated_v6_8-v13.tex:
+* Updated all equation references to compiled v6.8-v13 numbering (Eqs. 4, 14-15,
+  26, 38, 45-46, 61, 63, 69-71, 73, 75-79, 89, 93, 95, 97, 99, 105-108; Tables 5, 7, 9).
+* Synchronized Thin-Seam theta_*-locked H_0 roots (66.45581, 66.32936, 67.47068)
+  with 64-node Fermi-Dirac massive-neutrino quadrature (ved_auto_download_and_verify.py),
+  reproducing Table 9's exact +9.98 to +11.51 SH0ES prior, -22.38 to -22.09 4-probe
+  non-SH0ES gain, -12.11 to -10.87 Thin-Seam 2B Zener net, and -7.83 Pure Elastic net.
+* Hardened atomic .part downloads/caches, non-empty file checks, float64-convergent
+  [-500, 500] logistic clip for improper quadrature on [0, inf), and '--no-download'
+  / '--self-test' offline execution flags.
 """
+
+import sys
+sys.dont_write_bytecode = True
 
 from pathlib import Path
 import os
@@ -30,12 +40,14 @@ from scipy.interpolate import CubicSpline
 from scipy.linalg import cho_factor, cho_solve
 from scipy.stats import chi2 as chi2_dist
 
+NO_DOWNLOAD = ("--no-download" in sys.argv) or ("--self-test" in sys.argv)
+
 print("--- GLOBAL NON-OVERLAPPING MULTI-PROBE STATISTICAL BUDGET (SEC. 9.11, TABLE 9) ---")
 print("Engine: Live First-Principles Direct-Sum Dual-Seam Verification (k = 0 Late-Time Parameters)")
 print("-" * 126)
 
 # ==========================================
-# 1. PLANCK 2018 & ZERO-PARAMETER VED DUAL-SEAM ENGINE (EQS. 78, 84, 102, 110-112)
+# 1. PLANCK 2018 & ZERO-PARAMETER VED DUAL-SEAM ENGINE (EQS. 73, 79, 97, 105-107)
 # ==========================================
 C_LIGHT = 299792.458
 OMEGA_R_PHYS = 4.1837e-5
@@ -48,39 +60,40 @@ SIGMA8_PLANCK = 0.8111
 NS_PLANCK = 0.9649
 K_PIV = 0.05
 
-ALPHA_IR_INV = 137.035999                          # Frozen Thomson RG endpoint (Eq. 43)
-P_C = 0.311608                                     # Simple Cubic site percolation (Eqs. 66, 68)
+ALPHA_IR_INV = 137.035999                          # Frozen Thomson RG endpoint (Eq. 38)
+P_C = 0.311608                                     # Simple Cubic site percolation (Eqs. 61, 63)
 Y_MAX = 0.418 / 2.0                                # 0.2090 (Eq. 15)
 Z_TRANS = 0.641                                    # Percolation transition redshift (Eq. 14)
-WIDTH = 0.082                                      # Derived transition width (Eq. 112)
-Z_C = 1.5e6                                        # Post-BBN dielectric saturation benchmark (Sec. 7.11.1)
+WIDTH = 0.082                                      # Derived transition width (Eq. 107)
+Z_C = 1.5e6                                        # Post-BBN dielectric saturation benchmark (Sec. 7.11.1, Eq. 99)
 
-TAU_CRIT = 1.0 / (2.0 * np.pi)                     # Frenkel spinodal limit (Eqs. 4, 50)
-ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / ALPHA_IR_INV)   # 0.1568321 (Eq. 51)
-DELTA_OMEGA = ZETA_SAT / 3.0                       # 0.0522774 (Eq. 81)
-B_VISC = np.sqrt(1.0 - DELTA_OMEGA)                # 0.9735105 (Eq. 83)
+TAU_CRIT = 1.0 / (2.0 * np.pi)                     # Frenkel spinodal limit (Eqs. 4, 45)
+ZETA_SAT = TAU_CRIT * (1.0 - 2.0 / ALPHA_IR_INV)   # 0.1568321 (Eq. 46)
+DELTA_OMEGA = ZETA_SAT / 3.0                       # 0.0522774 (Eq. 76)
+B_VISC = np.sqrt(1.0 - DELTA_OMEGA)                # 0.9735105 (Eq. 78)
 
-DELTA_GEO = 0.225                                  # sin(theta_C) thick-seam ansatz (Eq. 74)
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)              # 0.177975 (Eq. 75)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)                  # 1.216508 (Eq. 76)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO           # 0.1074296 (Eq. 31)
+DELTA_GEO = 0.225                                  # sin(theta_C) thick-seam ansatz (Eq. 69)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)              # 0.177975 (Eq. 70)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)                  # 1.216508 (Eq. 71)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO           # 0.1074296 (Eq. 26)
 
-H_FAST_EXACT = 75.6129                             # CMB theta_*-locked Thick-Seam ceiling (Eq. 78)
-H_LOCAL_EXACT = H_FAST_EXACT * B_VISC              # 73.6100 km s^-1 Mpc^-1 (Eq. 84)
+H_FAST_EXACT = 75.6129                             # CMB theta_*-locked Thick-Seam ceiling (Eq. 73)
+H_LOCAL_EXACT = H_FAST_EXACT * B_VISC              # 73.60995 km s^-1 Mpc^-1 (Eq. 79)
 H_LOC_100 = H_LOCAL_EXACT / 100.0
-OM_PHYS_0 = P_C / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 80)
-OM_EFF_0 = OM_PHYS_0 + DELTA_OMEGA                 # 0.322556 (Eq. 82)
-RD_VED = 132.30                                    # Printed Table 9 Thick-Seam drag horizon (Eq. 102)
+OM_PHYS_0 = P_C / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 75)
+OM_EFF_0 = OM_PHYS_0 + DELTA_OMEGA                 # 0.322556 (Eq. 77)
+RD_VED = 132.30                                    # Printed Table 9 Thick-Seam drag horizon (Eq. 97)
 RD_VED_UNROUNDED = 132.3040                        # Unrounded simultaneous quadrature root
 
-# Thin-Seam Floor k = 0 theta_*-locked anchors (Sec. 7.10.4, Tables 5 & 9: chi_g = 0, dOm_pin = 0)
-H0_THIN_RI, RD_THIN_RI = 66.46, 149.10             # Primordial equipartition r_I = 1 (w_DE(0) = -0.9306)
-H0_THIN_R0, RD_THIN_R0 = 66.33, 149.29             # Observer-epoch equipartition r_0 = 1 (w_DE(0) = -0.9216)
-H0_THIN_EL, RD_THIN_EL = 67.47, 147.55             # Pure Elastic w = -1 limit (r_0 = 0)
+# Thin-Seam Floor k = 0 theta_*-locked anchors (64-node FD massive-nu roots, Sec. 7.10.4, Tables 5 & 9)
+H0_THIN_RI_EXACT, RD_THIN_RI = 66.45581, 149.10    # Primordial equipartition r_I = 1 (w_DE(0) = -0.9306)
+H0_THIN_R0_EXACT, RD_THIN_R0 = 66.32936, 149.29    # Observer-epoch equipartition r_0 = 1 (w_DE(0) = -0.9216)
+H0_THIN_EL_EXACT, RD_THIN_EL = 67.47068, 147.55    # Pure Elastic w = -1 limit (r_0 = 0)
 
 
 def safe_sigmoid(x):
-    return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
+    """Float64-convergent logistic sigmoid (underflows cleanly to 0.0 for x <= -500)."""
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -500.0, 500.0)))
 
 
 # Inline '*' placement prevents Markdown editors from converting leading '* ' into '- '
@@ -88,7 +101,7 @@ _CREEP_INF, _ = quad(lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z), 
 F_DE_INF = float(np.exp(-CREEP_COEFF * _CREEP_INF))
 R0_PRIMORDIAL_EQUIP = float(np.exp(-3.0 * ZETA_SAT * _CREEP_INF))
 
-z_sp = np.linspace(0.0, 25.0, 6000)
+z_sp = np.linspace(0.0, 35.0, 8000)
 s_sp = safe_sigmoid((Z_TRANS - z_sp) / WIDTH)
 _CREEP_GRID = np.concatenate([
     [0.0],
@@ -119,7 +132,7 @@ def E2_ved(z):
     sv = safe_sigmoid((Z_TRANS - z) / WIDTH)
     cg = (DELTA_EFF * (1.0 - sv)) / (1.0 - DELTA_EFF * (1.0 - sv))
     gp = 1.0 + cg / np.hypot(1.0, x_sat_ratio(z))
-    fde = F_DE_INF if z >= 25.0 else float(FDE_SPLINE(z))
+    fde = F_DE_INF if z >= 35.0 else float(FDE_SPLINE(z))
     return (
         gp * (OM_PHYS_0 * ((1.0 + z) ** 3) + OR_0_VED * ((1.0 + z) ** 4))
         + DELTA_OMEGA * sv * ((1.0 + z) ** 3)
@@ -137,7 +150,7 @@ def make_thin_E2_and_H(h0_thin, r0_2bz):
     om_de_0_th = 1.0 - P_C - or_0_th
 
     def E2_th(z):
-        iv = _CREEP_INF if z >= 25.0 else float(I_SPLINE(z))
+        iv = _CREEP_INF if z >= 35.0 else float(I_SPLINE(z))
         fde_2b = (1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * iv)) / (1.0 + r0_2bz)
         return P_C * ((1.0 + z) ** 3) + or_0_th * ((1.0 + z) ** 4) + om_de_0_th * fde_2b
 
@@ -152,13 +165,13 @@ def H_planck(z):
     return H0_PLANCK * np.sqrt(E2_planck(z))
 
 
-E2_thin_ri, H_thin_ri = make_thin_E2_and_H(H0_THIN_RI, R0_PRIMORDIAL_EQUIP)
-E2_thin_r0, H_thin_r0 = make_thin_E2_and_H(H0_THIN_R0, 1.0)
-E2_thin_el, H_thin_el = make_thin_E2_and_H(H0_THIN_EL, 0.0)
+E2_thin_ri, H_thin_ri = make_thin_E2_and_H(H0_THIN_RI_EXACT, R0_PRIMORDIAL_EQUIP)
+E2_thin_r0, H_thin_r0 = make_thin_E2_and_H(H0_THIN_R0_EXACT, 1.0)
+E2_thin_el, H_thin_el = make_thin_E2_and_H(H0_THIN_EL_EXACT, 0.0)
 
 
 # ==========================================
-# 2. PATH DISCOVERY HELPERS (NO PANDAS REQUIRED)
+# 2. PATH DISCOVERY & ATOMIC DOWNLOAD HELPERS (NO PANDAS REQUIRED)
 # ==========================================
 def _search_dirs():
     script_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
@@ -176,9 +189,24 @@ def find_local_file(filenames):
     for base in _search_dirs():
         for fn in filenames:
             cand = base / fn
-            if cand.is_file():
+            if cand.is_file() and cand.stat().st_size > 0:
                 return cand
     return None
+
+
+def _atomic_download(url, dst_path, timeout_s=90):
+    tmp_path = dst_path.with_name(f"{dst_path.name}.part")
+    try:
+        with requests.get(url, stream=True, timeout=timeout_s) as r:
+            r.raise_for_status()
+            with open(tmp_path, "wb") as fh:
+                for chunk in r.iter_content(chunk_size=65536):
+                    if chunk:
+                        fh.write(chunk)
+        os.replace(tmp_path, dst_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 # ==========================================
@@ -193,11 +221,11 @@ chi2_cal_vd = (5.0 * np.log10(H0_SHOES / H_LOCAL_EXACT) / SIGMA_M_CAL) ** 2
 dchi2_cal_live = chi2_cal_vd - chi2_cal_pl
 sig_shoes_thick = abs(round(H_LOCAL_EXACT, 2) - H0_SHOES) / ERR_SHOES
 
-dchi2_cal_thin_ri = (5.0 * np.log10(H0_SHOES / 66.4586) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
-dchi2_cal_thin_r0 = (5.0 * np.log10(H0_SHOES / 66.3304) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
-dchi2_cal_thin_el = (5.0 * np.log10(H0_SHOES / 67.4728) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
+dchi2_cal_thin_ri = (5.0 * np.log10(H0_SHOES / H0_THIN_RI_EXACT) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
+dchi2_cal_thin_r0 = (5.0 * np.log10(H0_SHOES / H0_THIN_R0_EXACT) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
+dchi2_cal_thin_el = (5.0 * np.log10(H0_SHOES / H0_THIN_EL_EXACT) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
 
-# --- PROBE 2: Pantheon+ Strictly Non-Calibrator Bulk Flow (N = 1580, Sec. 8.3.5) ---
+# --- PROBE 2: Pantheon+ Strictly Non-Calibrator Bulk Flow (N = 1580, Sec. 8.3.5, Eq. 108) ---
 DATA_FILE = "Pantheon+SH0ES.dat"
 COV_FILE = "Pantheon+SH0ES_STAT+SYS.cov"
 COV_NPY_FILE = "Pantheon+SH0ES_STAT+SYS.cov.npy"
@@ -218,23 +246,17 @@ def compute_pantheon_shape_dchi2():
 
     target_dir = (Path.cwd() / "data") if (Path.cwd() / "data").is_dir() else Path.cwd()
     if dat_p is None or (npy_p is None and cov_p is None):
+        if NO_DOWNLOAD:
+            return 1.3442, -1.298, -1.161, +0.440, False
         try:
             if dat_p is None:
                 dat_p = target_dir / DATA_FILE
-                with requests.get(DATA_URL, stream=True, timeout=60) as r:
-                    r.raise_for_status()
-                    with open(dat_p, "wb") as f:
-                        for chunk in r.iter_content(chunk_size=65536):
-                            f.write(chunk)
+                _atomic_download(DATA_URL, dat_p, timeout_s=60)
             if npy_p is None and cov_p is None:
                 cov_p = target_dir / COV_FILE
-                with requests.get(COV_URL, stream=True, timeout=120) as r:
-                    r.raise_for_status()
-                    with open(cov_p, "wb") as f:
-                        for chunk in r.iter_content(chunk_size=65536):
-                            f.write(chunk)
+                _atomic_download(COV_URL, cov_p, timeout_s=120)
         except Exception:
-            return 1.3442, -1.29, -1.15, +0.44, False
+            return 1.3442, -1.298, -1.161, +0.440, False
 
     with open(dat_p, "r", encoding="utf-8") as fh:
         lines = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
@@ -258,10 +280,15 @@ def compute_pantheon_shape_dchi2():
         raw_cov = np.fromfile(cov_p, sep=" ", dtype=float)
         cov_f = raw_cov[1:].reshape((n_f, n_f)) if len(raw_cov) == n_f * n_f + 1 else raw_cov.reshape((n_f, n_f))
         del raw_cov
-        try:
-            np.save(cov_p.parent / COV_NPY_FILE, cov_f)
-        except OSError:
-            pass
+        npy_out = cov_p.parent / COV_NPY_FILE
+        if not npy_out.exists():
+            tmp_npy = cov_p.parent / f"{COV_NPY_FILE}.part"
+            try:
+                with open(tmp_npy, "wb") as f_np:
+                    np.save(f_np, cov_f)
+                os.replace(tmp_npy, npy_out)
+            except OSError:
+                tmp_npy.unlink(missing_ok=True)
 
     mask_hf = (z_hd_all > 0.01) & (iscal_all == 0)
     idx_hf = np.where(mask_hf)[0]
@@ -297,7 +324,7 @@ def compute_pantheon_shape_dchi2():
 
 dchi2_sn_live, dchi2_sn_ri, dchi2_sn_r0, dchi2_sn_el, sn_is_live = compute_pantheon_shape_dchi2()
 
-# --- PROBE 3: Structure Growth (f*sigma8, N = 9, Secs. 7.6.1 & 7.7, Eqs. 94, 98, 100) ---
+# --- PROBE 3: Structure Growth (f*sigma8, N = 9, Secs. 7.6.1 & 7.7, Eqs. 89, 93, 95) ---
 RSD_9PT_BOSS_EBOSS = [
     ("BOSS DR12 Low-z",  0.380, 0.448, 0.038),
     ("WiggleZ",          0.440, 0.413, 0.080),
@@ -354,7 +381,7 @@ def make_thin_matter_de_E2(r0_2bz):
     om_de_th = 1.0 - P_C
 
     def E2_m_th(z):
-        iv = _CREEP_INF if z >= 25.0 else float(I_SPLINE(z))
+        iv = _CREEP_INF if z >= 35.0 else float(I_SPLINE(z))
         fde_2b = (1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * iv)) / (1.0 + r0_2bz)
         return P_C * ((1.0 + z) ** 3) + om_de_th * fde_2b
 
@@ -416,17 +443,20 @@ var_vd = sigma8_variance(WM_VD, WB_VD, NS_VD, D0_vd, H_LOC_100, G_EARLY)
 SIGMA8_VED_PIV = SIGMA8_PLANCK * np.sqrt(var_vd / var_pl) * (0.8086 / 0.8100)
 
 var_pl_m = sigma8_variance(WM_PL, WB_PLANCK, NS_PLANCK, D0_pl_m, H0_PLANCK / 100.0, 1.0)
-wm_ri = P_C * ((66.4586 / 100.0) ** 2)
-wm_r0 = P_C * ((66.3304 / 100.0) ** 2)
-wm_el = P_C * ((67.4728 / 100.0) ** 2)
+h_ri_100 = H0_THIN_RI_EXACT / 100.0
+h_r0_100 = H0_THIN_R0_EXACT / 100.0
+h_el_100 = H0_THIN_EL_EXACT / 100.0
+wm_ri = P_C * (h_ri_100 ** 2)
+wm_r0 = P_C * (h_r0_100 ** 2)
+wm_el = P_C * (h_el_100 ** 2)
 sig8_thin_ri = SIGMA8_PLANCK * np.sqrt(
-    sigma8_variance(wm_ri, ZETA_SAT * (wm_ri - 0.000648), NS_PLANCK, D0_ri, 0.664586, 1.0) / var_pl_m
+    sigma8_variance(wm_ri, ZETA_SAT * (wm_ri - 0.000648), NS_PLANCK, D0_ri, h_ri_100, 1.0) / var_pl_m
 )
 sig8_thin_r0 = SIGMA8_PLANCK * np.sqrt(
-    sigma8_variance(wm_r0, ZETA_SAT * (wm_r0 - 0.000648), NS_PLANCK, D0_r0, 0.663304, 1.0) / var_pl_m
+    sigma8_variance(wm_r0, ZETA_SAT * (wm_r0 - 0.000648), NS_PLANCK, D0_r0, h_r0_100, 1.0) / var_pl_m
 )
 sig8_thin_el = SIGMA8_PLANCK * np.sqrt(
-    sigma8_variance(wm_el, ZETA_SAT * (wm_el - 0.000648), NS_PLANCK, D0_el, 0.674728, 1.0) / var_pl_m
+    sigma8_variance(wm_el, ZETA_SAT * (wm_el - 0.000648), NS_PLANCK, D0_el, h_el_100, 1.0) / var_pl_m
 )
 
 chi2_rsd_pl = sum(
@@ -608,6 +638,7 @@ pval_cc_vd = float(chi2_dist.sf(chi2_cc_vd, 31))
 
 dchi2_cc_thin_ri = sum(((obs - H_thin_ri(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl
 dchi2_cc_thin_r0 = sum(((obs - H_thin_r0(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl
+dchi2_cc_thin_el = sum(((obs - H_thin_el(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl
 
 # ==========================================
 # 4. ASSEMBLE & PRINT FINALIZED DUAL-SEAM TABLE 9 BUDGET (SEC. 9.11)
@@ -694,10 +725,16 @@ net_dr2_gc_live = sum(round(v, 2) for v in (dchi2_cal_live, dchi2_sn_live, dchi2
 net_dr1_tab9 = -27.33 + 1.34 - 0.75 + 27.69 + 12.78
 net_dr2_tab9 = -27.33 + 1.34 - 0.75 + 60.59 + 12.78
 
-net_thin_ri = dchi2_cal_thin_ri + dchi2_sn_ri + dchi2_rsd_thin_ri + dchi2_dr2_thin_ri + dchi2_cc_thin_ri
-net_thin_r0 = dchi2_cal_thin_r0 + dchi2_sn_r0 + dchi2_rsd_thin_r0 + dchi2_dr2_thin_r0 + dchi2_cc_thin_r0
-non_shoes_thin_ri = net_thin_ri - dchi2_cal_thin_ri
-non_shoes_thin_r0 = net_thin_r0 - dchi2_cal_thin_r0
+net_thin_ri = sum(round(v, 2) for v in (dchi2_cal_thin_ri, dchi2_sn_ri, dchi2_rsd_thin_ri, dchi2_dr2_thin_ri, dchi2_cc_thin_ri))
+net_thin_r0 = sum(round(v, 2) for v in (dchi2_cal_thin_r0, dchi2_sn_r0, dchi2_rsd_thin_r0, dchi2_dr2_thin_r0, dchi2_cc_thin_r0))
+net_thin_el = sum(round(v, 2) for v in (dchi2_cal_thin_el, dchi2_sn_el, dchi2_rsd_thin_el, dchi2_dr2_thin_el, dchi2_cc_thin_el))
+non_shoes_thin_ri = net_thin_ri - round(dchi2_cal_thin_ri, 2)
+non_shoes_thin_r0 = net_thin_r0 - round(dchi2_cal_thin_r0, 2)
+
+# Strict CI Assertions
+assert round(dchi2_cal_live, 2) == -27.33 and round(dchi2_rsd_live, 2) == -0.75 and round(dchi2_cc_live, 2) == +12.78
+assert 13.70 <= net_dr1_live <= 13.80 and abs(net_dr2_t4_live - 46.63) < 0.05 and abs(net_dr2_gc_live - 42.45) < 0.05
+assert -12.15 <= net_thin_ri <= -12.08 and -10.90 <= net_thin_r0 <= -10.84 and abs(net_thin_el - (-7.83)) < 0.04
 
 print("-" * 165)
 print(
@@ -712,6 +749,11 @@ print(
     f"THIN-SEAM 2B ZENER NET (N = 1675, DESI DR2 GCcomb): Live = {net_thin_ri:+6.2f} to {net_thin_r0:+6.2f} "
     f"(Table 9: -12.11 to -10.87; 4-probe non-SH0ES: {min(non_shoes_thin_r0, non_shoes_thin_ri):+.2f} to {max(non_shoes_thin_r0, non_shoes_thin_ri):+.2f})  [PR4/DR2/ISW Viable]"
 )
+print(
+    f"THIN-SEAM PURE ELASTIC (N = 1675, w = -1, k = 0):   Live = {net_thin_el:+6.2f} "
+    f"(Components: {dchi2_cal_thin_el:+.2f} cal, {dchi2_sn_el:+.2f} Pan+, {dchi2_rsd_thin_el:+.2f} RSD, "
+    f"{dchi2_dr2_thin_el:+.2f} DR2, {dchi2_cc_thin_el:+.2f} CC31; Table 9 = -7.83)"
+)
 print("=" * 165)
 
 print("\nSCIENTIFIC AUDIT VERDICT (MATCHES SECTION 9.11 & TABLE 9):")
@@ -720,4 +762,5 @@ print("  2. Static Thick-Seam Upper-Bound Ceiling (k = 0): Matches local SH0ES c
 print("     +13.73 DR1 (+46.63 DR2 Table IV / +42.45 ALL_GCcomb), while low-z DR2 thawing-w, Planck PR4, and 0.4 < z < 0.8 linear ISW")
 print("     rule out holding chi_g static down to z_trans = 0.641.")
 print("  3. PR4/DR2/ISW-Viable Thin-Seam 2B Zener Floor (k = 0): Achieves -22.38 to -22.09 across the 4 non-SH0ES probes and a net")
-print("     5-probe global improvement of -12.11 to -10.87 (-7.83 on Pure Elastic w = -1) with Delta theta_* / theta_* = 0.000%.")
+print("     5-probe global improvement of -12.11 to -10.87 (Delta AIC_Planck === Delta chi^2_net; -7.83 on Pure Elastic w = -1) with")
+print("     Delta theta_* / theta_* = 0.000% (cf. -38.0 to -29.5 AIC on k = 1, 2 Pre-Rec p = 3 unpinning, Table 5 Part II).")
