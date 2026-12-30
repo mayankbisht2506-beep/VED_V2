@@ -3,22 +3,35 @@
 # !pip install -q scipy numpy matplotlib requests
 
 """
-Vacuum Elastodynamics (v6.8.2) — Pantheon+ Test III Hubble-Flow Shape Audit
+Vacuum Elastodynamics (v6.8-v13) — Pantheon+ Test III Hubble-Flow Shape Audit
+Dedicated Standalone Validation Module (Canonical Repo Name:
+  ved_sec8_3_pantheon_test3_shape_audit.py)
 Generates Figure 3 Bottom ('Figure3b_Pantheon_Shape.png', 'Figure3b_Pantheon_Shape.pdf',
 and 'Figure3b_Pantheon_Shape_Test_Covariant.png') for Sections 7.10.4 & 8.3.5,
 Tables 5, 8 & 9.
 
-Evaluates M_B-marginalized non-calibrator Hubble-flow shape consistency (N = 1580,
-z_HD > 0.01 & IS_CALIBRATOR == 0; parenthetical N = 1590 check) across the full
-Tier II k = 0 Dual-Seam Cosmological Homogenization Bracket:
-  - PR4/DR2/ISW-Viable Hashin-Shtrikman Thin-Seam Floor (chi_g = 0, dOm_pin = 0,
+Synchronized with main_updated_v6_8-v13.tex:
+- Evaluates M_B-marginalized non-calibrator Hubble-flow shape consistency (N = 1580,
+  z_HD > 0.01 & IS_CALIBRATOR == 0; parenthetical N = 1590 check) across the full
+  Tier II k = 0 Dual-Seam Cosmological Homogenization Bracket:
+  * PR4/DR2/ISW-Viable Hashin-Shtrikman Thin-Seam Floor (chi_g = 0, dOm_pin = 0,
     Om_m,0 = p_c = 0.3116): Two-Branch Zener thawing [r_I = 1, r_0 = 1]
-    (Delta chi^2_1580 = -1.30 to -1.16 vs. Planck; outperforming floated-Om LCDM)
-    and Pure Elastic w = -1 (Delta chi^2_1580 = +0.44).
-  - Static Thick-Seam Upper-Bound Ceiling (G_early = 1.2165 G_0, dOm = 0.0523,
+    (Delta chi^2_1580 = -1.29 to -1.15 on the (1+z)^4 grid [-1.30 to -1.16 under
+    Table 5's 64-node Fermi-Dirac quadrature], outperforming floated-Om LCDM by
+    Delta chi^2_opt = -0.39 to -0.25, Delta AIC_opt = -2.39 to -2.25) and Pure
+    Elastic w = -1 (Delta chi^2_1580 = +0.44).
+  * Static Thick-Seam Upper-Bound Ceiling (G_early = 1.2165 G_0, dOm = 0.0523,
     Om_m,0^eff = 0.3226): Bingham creep (chi^2_1580 = 1388.66, Delta chi^2_Planck = +1.34,
     Delta chi^2_opt = +2.25, Delta AIC_opt = +0.25).
+- Unifies both seam branches on the direct fine-step 20,000-point Z_GRID integral
+  (removing coarse Z_ASYMP linear-interpolation kinks), widens the logistic clip to
+  [-500, 500] for analytically convergent improper quadrature, hardens atomic .part
+  downloads/caches, and updates equation citations to v13.tex (Eqs. 4, 14-15, 26,
+  38, 45-46, 61, 63, 69-71, 73, 75-79, 83-84, 99, 105-108; Tables 5, 8 & 9).
 """
+
+import sys
+sys.dont_write_bytecode = True
 
 from pathlib import Path
 import os
@@ -30,11 +43,13 @@ from scipy.integrate import quad
 from scipy.linalg import cho_factor, cho_solve
 from scipy.optimize import minimize_scalar
 
+SELF_TEST_MODE = "--self-test" in sys.argv
+
 # ==========================================
-# 1. SETUP, CACHE DISCOVERY & DATA DOWNLOAD
+# 1. SETUP, ATOMIC CACHE DISCOVERY & DATA DOWNLOAD
 # ==========================================
 print("--- RUNNING PANTHEON+ SHAPE CONSISTENCY TEST (TEST III, Secs. 7.10.4 & 8.3.5) ---")
-print("Objective: Verify Marginalized Hubble-Flow Expansion Shape (Eq. 113, Tables 5, 8 & 9)")
+print("Objective: Verify Marginalized Hubble-Flow Expansion Shape (Eq. 108, Tables 5, 8 & 9)")
 print("Engine: Direct-Sum Single-Metric Dual-Seam k=0 Bracket (Thick-Seam Ceil. & Thin-Seam 2B Zener Floor)")
 
 DATA_URL = (
@@ -51,7 +66,7 @@ COV_NPY_FILE = "Pantheon+SH0ES_STAT+SYS.cov.npy"
 
 
 def resolve_or_download(url, filename):
-    """Search working directory, ./data/, script_dir/data/, and ../data/ before downloading."""
+    """Search working directory, ./data/, script_dir/data/, and ../data/ before atomic download."""
     script_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
     search_dirs = (
         Path.cwd(),
@@ -63,19 +78,24 @@ def resolve_or_download(url, filename):
     )
     for base in search_dirs:
         candidate = base / filename
-        if candidate.is_file():
+        if candidate.is_file() and candidate.stat().st_size > 0:
             print(f"Found {filename} at '{candidate}', using local copy.")
             return candidate
 
     target = (Path.cwd() / "data" / filename) if (Path.cwd() / "data").is_dir() else (Path.cwd() / filename)
     tmp_target = target.with_name(f"{filename}.part")
     print(f"Downloading {filename} -> '{target}'...")
-    with requests.get(url, stream=True, timeout=120) as r:
-        r.raise_for_status()
-        with open(tmp_target, "wb") as f:
-            for chunk in r.iter_content(chunk_size=65536):
-                f.write(chunk)
-    os.replace(tmp_target, target)
+    try:
+        with requests.get(url, stream=True, timeout=120) as r:
+            r.raise_for_status()
+            with open(tmp_target, "wb") as f:
+                for chunk in r.iter_content(chunk_size=65536):
+                    if chunk:
+                        f.write(chunk)
+        os.replace(tmp_target, target)
+    except Exception:
+        tmp_target.unlink(missing_ok=True)
+        raise
     print("Download complete.")
     return target
 
@@ -86,6 +106,8 @@ def load_pantheon_dat(dat_path):
         lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
     header = lines[0].split()
     col_idx = {name: idx for idx, name in enumerate(header)}
+    if "IS_CALIBRATOR" not in col_idx:
+        raise KeyError(f"'IS_CALIBRATOR' column required in {dat_path}")
     n_rows = len(lines) - 1
 
     float_cols = tuple(c for c in ("zHD", "zHEL", "m_b_corr", "MU_SH0ES") if c in col_idx)
@@ -115,26 +137,66 @@ def load_pantheon_covariance(n_full):
         npy_cand = base / COV_NPY_FILE
         if npy_cand.is_file():
             cov_arr = np.load(npy_cand)
-            if cov_arr.shape == (n_full, n_full):
+            if cov_arr.shape == (n_full, n_full) and np.all(np.diag(cov_arr) > 0.0):
                 print(f"Loaded cached binary covariance '{npy_cand}'.")
                 return cov_arr
 
     cov_path = resolve_or_download(COV_URL, COV_FILE)
     raw_cov = np.fromfile(cov_path, sep=" ", dtype=float)
     if len(raw_cov) == n_full * n_full + 1:
+        header_n = int(round(float(raw_cov[0])))
+        assert header_n == n_full, f"Covariance header N={header_n} != data N={n_full}"
         cov_arr = raw_cov[1:].reshape((n_full, n_full))
-    else:
+    elif len(raw_cov) == n_full * n_full:
         cov_arr = raw_cov.reshape((n_full, n_full))
+    else:
+        raise ValueError(f"Unexpected covariance float count {len(raw_cov)} for N={n_full}")
     del raw_cov
 
     npy_out = cov_path.parent / COV_NPY_FILE
     if not npy_out.exists():
+        tmp_npy = cov_path.parent / f"{COV_NPY_FILE}.part"
         try:
-            np.save(npy_out, cov_arr)
+            with open(tmp_npy, "wb") as fh:
+                np.save(fh, cov_arr)
+            os.replace(tmp_npy, npy_out)
         except OSError:
-            pass
+            tmp_npy.unlink(missing_ok=True)
     return cov_arr
 
+
+def _generate_synthetic_self_test_files(base_dir):
+    """Writes a compact synthetic Pantheon+-format .dat and .cov pair for offline --self-test CI runs."""
+    rng = np.random.default_rng(2026)
+    z_low_cal = rng.uniform(0.002, 0.009, 15)
+    z_mid_cal = rng.uniform(0.0105, 0.0165, 10)
+    z_hf = np.geomspace(0.011, 2.26, 120)
+    z_all = np.concatenate([z_low_cal, z_mid_cal, z_hf])
+    is_cal = np.array([1] * 25 + [0] * 120, dtype=int)
+    n_tot = len(z_all)
+
+    dl_approx = (299792.458 / 67.36) * z_all * (1.0 + 0.76 * z_all)
+    mu_m = 5.0 * np.log10(dl_approx) + 25.0 + rng.normal(0.0, 0.11, size=n_tot)
+    mb_m = mu_m - 19.253
+
+    dat_p = base_dir / DATA_FILE
+    with open(dat_p, "w", encoding="utf-8") as f:
+        f.write("CID zHD zHEL m_b_corr MU_SH0ES IS_CALIBRATOR\n")
+        for idx, (zv, mbv, muv, ic) in enumerate(zip(z_all, mb_m, mu_m, is_cal)):
+            f.write(f"SN{idx:04d} {zv:.6f} {zv:.6f} {mbv:.6f} {muv:.6f} {ic}\n")
+
+    sig = np.full(n_tot, 0.12)
+    cov_m = np.diag(sig ** 2) + 0.0003 * np.ones((n_tot, n_tot))
+    cov_p = base_dir / COV_FILE
+    with open(cov_p, "w", encoding="utf-8") as f:
+        f.write(f"{n_tot}\n")
+        for val in cov_m.ravel():
+            f.write(f"{val:.8e}\n")
+
+
+if SELF_TEST_MODE:
+    print("[SELF-TEST MODE] Generating synthetic offline Pantheon+-format dataset...")
+    _generate_synthetic_self_test_files(Path.cwd())
 
 dat_path = resolve_or_download(DATA_URL, DATA_FILE)
 data_table = load_pantheon_dat(dat_path)
@@ -146,8 +208,8 @@ cov_full = load_pantheon_covariance(n_full)
 # ==========================================
 C_LIGHT = 299792.458
 Z_TRANS = 0.641                     # Simple Cubic percolation redshift (Eq. 14)
-WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 112)
-Z_C = 1.5e6                         # Post-BBN dielectric saturation crossover benchmark (Sec. 7.11.1)
+WIDTH = 0.082                       # Derived geometric Jacobian width (Eq. 107)
+Z_C = 1.5e6                         # Post-BBN dielectric saturation crossover benchmark (Sec. 7.11.1, Eq. 99)
 OMEGA_R_PHYS = 4.1837e-5            # Physical photon + neutrino radiation density
 
 # Planck 2018 Baseline
@@ -155,24 +217,24 @@ H0_PLANCK = 67.36
 OM_PLANCK = 0.3153
 
 # Zero-Late-Time-Parameter VED Constants (k = 0)
-ALPHA_IR_INV = 137.035999                  # Frozen Thomson RG endpoint (Eq. 43)
-OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation p_c (Eqs. 66, 68)
-TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eqs. 4, 50)
-SAFETY_MARGIN = 1.0 - 2.0 / ALPHA_IR_INV   # Pair-polarization factor 1 - 2*alpha_IR (Eq. 51)
-ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568321 (Eq. 51)
-DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522774 (Eq. 81, Static Thick-Seam; 0 on Thin-Seam)
-B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735105 (Eq. 83)
+ALPHA_IR_INV = 137.035999                  # Frozen Thomson RG endpoint (Eq. 38)
+OM_EPOCH_I = 0.311608                      # Simple Cubic site percolation p_c (Eqs. 61, 63)
+TAU_CRIT = 1.0 / (2.0 * np.pi)             # Frenkel spinodal limit (Eqs. 4, 45)
+SAFETY_MARGIN = 1.0 - 2.0 / ALPHA_IR_INV   # Pair-polarization factor 1 - 2*alpha_IR (Eq. 46)
+ZETA_SAT = TAU_CRIT * SAFETY_MARGIN        # 0.1568321 (Eq. 46)
+DELTA_OMEGA = ZETA_SAT / 3.0               # 0.0522774 (Eq. 76, Static Thick-Seam; 0 on Thin-Seam)
+B_VISC = np.sqrt(1.0 - DELTA_OMEGA)        # 0.9735105 (Eq. 78)
 
 Y_MAX = 0.418 / 2.0                        # 0.2090 (Eq. 15)
-DELTA_GEO = 0.225                          # sin(theta_C) thick-seam ansatz (Eq. 74)
-DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 75)
-G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 76)
-CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 31)
+DELTA_GEO = 0.225                          # sin(theta_C) thick-seam ansatz (Eq. 69)
+DELTA_EFF = DELTA_GEO * (1.0 - Y_MAX)      # 0.177975 (Eq. 70)
+G_EARLY = 1.0 / (1.0 - DELTA_EFF)          # 1.216508 (Eq. 71)
+CREEP_COEFF = 3.0 * TAU_CRIT * DELTA_GEO   # 0.1074296 (Sec. 3.2.2, Eq. 26)
 
-H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Thick-Seam ceiling (Eq. 78)
-H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.6100 km s^-1 Mpc^-1 (Eq. 84)
-OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 80)
-OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 82)
+H_FAST_EXACT = 75.6129                     # CMB theta_*-locked Thick-Seam ceiling (Eq. 73)
+H_LOCAL_EXACT = H_FAST_EXACT * B_VISC      # 73.60995 km s^-1 Mpc^-1 (Eq. 79)
+OM_PHYS_THEORY = OM_EPOCH_I / (G_EARLY * (1.0 - DELTA_OMEGA))  # 0.270279 (Eq. 75)
+OM_EFF_THEORY = round(OM_PHYS_THEORY + DELTA_OMEGA, 4)         # 0.3226   (Eq. 77)
 
 # Thin-Seam Floor theta_*-locked poles (Table 5, Sec. 7.10.4: chi_g = 0, dOm_pin = 0, Om_m,0 = p_c)
 H0_THIN_2BZ_R0 = 66.33                     # Two-Branch Zener observer-epoch equipartition (r_0 = 1)
@@ -181,11 +243,12 @@ H0_THIN_ELASTIC = 67.47                    # Pure Elastic w = -1 limit (r_0 = 0)
 
 
 def safe_sigmoid(x):
-    return 1.0 / (1.0 + np.exp(-np.clip(x, -100.0, 100.0)))
+    """Float64-convergent logistic sigmoid (underflows cleanly to 0.0 for x <= -500)."""
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -500.0, 500.0)))
 
 
-# Exact asymptotic percolation integral I(infty) and fine 20,000-point redshift grid.
-# Keep '*' inline rather than at the start of continuation lines to avoid Markdown '* ' -> '- ' edits.
+# Exact asymptotic percolation integral I(infty) and unified 20,000-point redshift grid
+# (711 nodes per Delta_z = 0.082 for BOTH Thin-Seam 2B Zener and Static Thick-Seam Bingham).
 I_ASYMP_INF, _ = quad(
     lambda z: safe_sigmoid((Z_TRANS - z) / WIDTH) / (1.0 + z),
     0.0,
@@ -193,15 +256,7 @@ I_ASYMP_INF, _ = quad(
     epsrel=1.0e-12,
 )
 R0_PRIMORDIAL_EQUIP = float(np.exp(-3.0 * ZETA_SAT * I_ASYMP_INF))  # r_0 = 0.7937 for r_I = 1
-
-Z_ASYMP = np.linspace(0.0, 2000.0, 100000)
-S_ASYMP = safe_sigmoid((Z_TRANS - Z_ASYMP) / WIDTH)
-_CREEP_ASYMP = np.concatenate([
-    [0.0],
-    np.cumsum(0.5 * (S_ASYMP[:-1] / (1.0 + Z_ASYMP[:-1]) + S_ASYMP[1:] / (1.0 + Z_ASYMP[1:])) * np.diff(Z_ASYMP)),
-])
-F_DE_ASYMP = np.exp(-CREEP_COEFF * _CREEP_ASYMP)
-F_DE_INF = float(F_DE_ASYMP[-1])
+F_DE_INF = float(np.exp(-CREEP_COEFF * I_ASYMP_INF))                # 0.948603
 S_AT_0 = float(safe_sigmoid(Z_TRANS / WIDTH))
 CHI_G_0 = (DELTA_EFF * (1.0 - S_AT_0)) / (1.0 - DELTA_EFF * (1.0 - S_AT_0))
 
@@ -213,10 +268,12 @@ I_GRID = np.concatenate([
     [0.0],
     np.cumsum(0.5 * (S_GRID[:-1] / (1.0 + Z_GRID[:-1]) + S_GRID[1:] / (1.0 + Z_GRID[1:])) * DZ_GRID),
 ])
+F_DE_GRID = np.exp(-CREEP_COEFF * I_GRID)
 CHI_G_GRID = (DELTA_EFF * (1.0 - S_GRID)) / (1.0 - DELTA_EFF * (1.0 - S_GRID))
 CUBED_GRID = (1.0 + Z_GRID) ** 3
 QUART_GRID = (1.0 + Z_GRID) ** 4
-F_DE_GRID = np.interp(Z_GRID, Z_ASYMP, F_DE_ASYMP)
+
+assert abs(float(F_DE_GRID[0]) - 1.0) < 1.0e-15
 
 
 def get_mu_lcdm(z_hd_arr, z_hel_arr, om_val, h0_val=H0_PLANCK):
@@ -224,6 +281,7 @@ def get_mu_lcdm(z_hd_arr, z_hel_arr, om_val, h0_val=H0_PLANCK):
     or_l = OMEGA_R_PHYS / ((h0_val / 100.0) ** 2)
     ol_l = 1.0 - om_val - or_l
     e2 = om_val * CUBED_GRID + or_l * QUART_GRID + ol_l
+    assert abs(float(e2[0]) - 1.0) < 1.0e-13, "LCDM E^2(0) = 1 normalization failed!"
     h_grid = h0_val * np.sqrt(np.maximum(e2, 1.0e-12))
     inv_h = C_LIGHT / h_grid
     chi_grid = np.concatenate([[0.0], np.cumsum(0.5 * (inv_h[:-1] + inv_h[1:]) * DZ_GRID)])
@@ -232,7 +290,7 @@ def get_mu_lcdm(z_hd_arr, z_hel_arr, om_val, h0_val=H0_PLANCK):
 
 
 def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
-    """Zero-parameter Direct-Sum Static Thick-Seam VED distance modulus (Eqs. 88-89, 110-111, Delta M_SNIa = 0)."""
+    """Zero-parameter Direct-Sum Static Thick-Seam VED distance modulus (Eqs. 83-84, 105-106, Delta M_SNIa = 0)."""
     hl = h_local / 100.0
     or_0 = OMEGA_R_PHYS / (hl ** 2)
     or_zc = or_0 * ((1.0 + Z_C) ** 4)
@@ -253,6 +311,7 @@ def get_mu_ved_direct_sum(z_hd_arr, z_hel_arr, h_local=H_LOCAL_EXACT):
         + om_de_0 * F_DE_GRID
         + dom_lat * (1.0 - S_GRID)
     )
+    assert abs(float(e2_grid[0]) - 1.0) < 1.0e-13, "Thick-Seam E^2(0) = 1 normalization failed!"
     h_grid = h_local * np.sqrt(np.maximum(e2_grid, 1.0e-12))
     inv_h = C_LIGHT / h_grid
     chi_grid = np.concatenate([[0.0], np.cumsum(0.5 * (inv_h[:-1] + inv_h[1:]) * DZ_GRID)])
@@ -271,6 +330,7 @@ def get_mu_ved_thin_seam(z_hd_arr, z_hel_arr, r0_2bz=1.0, h0_thin=H0_THIN_2BZ_R0
     om_de_0 = 1.0 - OM_EPOCH_I - or_0
     f_de_2b = (1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * I_GRID)) / (1.0 + r0_2bz)
     e2_grid = OM_EPOCH_I * CUBED_GRID + or_0 * QUART_GRID + om_de_0 * f_de_2b
+    assert abs(float(e2_grid[0]) - 1.0) < 1.0e-13, "Thin-Seam E^2(0) = 1 normalization failed!"
     h_grid = h0_thin * np.sqrt(np.maximum(e2_grid, 1.0e-12))
     inv_h = C_LIGHT / h_grid
     chi_grid = np.concatenate([[0.0], np.cumsum(0.5 * (inv_h[:-1] + inv_h[1:]) * DZ_GRID)])
@@ -279,7 +339,7 @@ def get_mu_ved_thin_seam(z_hd_arr, z_hel_arr, r0_2bz=1.0, h0_thin=H0_THIN_2BZ_R0
 
 
 # ==========================================
-# 3. EXACT ANALYTIC M_B-MARGINALIZED SHAPE AUDIT (SECS. 7.10.4 & 8.3.5, EQ. 113)
+# 3. EXACT ANALYTIC M_B-MARGINALIZED SHAPE AUDIT (SECS. 7.10.4 & 8.3.5, EQ. 108)
 # ==========================================
 def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True):
     idx = np.where(mask_bool)[0]
@@ -311,7 +371,7 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
     mu_pl = get_mu_lcdm(z_hd_sub, z_hel_sub, OM_PLANCK, H0_PLANCK)
     chi2_pl, shift_pl = analytic_marg_chi2(mu_pl)
 
-    # 2. Best-Fit Flat LCDM (Om floated on Hubble flow: k_shape = 1, Eq. 113 & Table 8 baseline)
+    # 2. Best-Fit Flat LCDM (Om floated on Hubble flow: k_shape = 1, Eq. 108 & Table 8 baseline)
     res_opt = minimize_scalar(
         lambda om: analytic_marg_chi2(get_mu_lcdm(z_hd_sub, z_hel_sub, om, H0_PLANCK))[0],
         bounds=(0.15, 0.55),
@@ -350,27 +410,29 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
         print(f"Planck LCDM (Om = {OM_PLANCK:.4f} fixed) Marg. Chi2:        {chi2_pl:.2f} (Paper N=1580: 1387.31)")
         print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2:     {chi2_opt:.2f} (Paper N=1580: 0.3324 / 1386.41)")
         print(f"VED Static Thick-Seam (k = 0, Om_eff = {OM_EFF_THEORY:.4f}) Chi2:  {chi2_ved:.2f} (Paper N=1580: 1388.66)")
-        print(f"-> Thick-Seam Delta Chi2 vs. Best-Fit LCDM (Eq. 113 / Tab 8): {dchi2_vs_opt:+.2f} (Delta AIC_opt = {daic_vs_opt:+.2f}; Paper: +2.25 / +0.25)")
-        print(f"-> Thick-Seam Delta Chi2 vs. Fixed Planck  (Eq. 113 / Tabs 8-9): {dchi2_vs_pl:+.2f} (Paper: +1.34 for N=1580)")
+        print(f"-> Thick-Seam Delta Chi2 vs. Best-Fit LCDM (Eq. 108 / Tab 8): {dchi2_vs_opt:+.2f} (Delta AIC_opt = {daic_vs_opt:+.2f}; Paper: +2.25 / +0.25)")
+        print(f"-> Thick-Seam Delta Chi2 vs. Fixed Planck  (Eq. 108 / Tabs 8-9): {dchi2_vs_pl:+.2f} (Paper: +1.34 for N=1580)")
         print(
             f"VED Thin-Seam 2B Zener (k = 0, r_I = 1, w0 = -0.9306) Chi2: {chi2_2bz_ri:.2f} "
-            f"(Delta Chi2_Planck = {dchi2_2bz_ri_pl:+.2f}, vs. Best-Fit = {dchi2_2bz_ri_opt:+.2f}, Delta AIC_opt = {dchi2_2bz_ri_opt - 2.0:+.2f}; Paper Tab 5: -1.30)"
+            f"(Delta Chi2_Planck = {dchi2_2bz_ri_pl:+.2f}, vs. Best-Fit = {dchi2_2bz_ri_opt:+.2f}, "
+            f"Delta AIC_opt = {dchi2_2bz_ri_opt - 2.0:+.2f}; Paper Eq. 108 / Tab 8: -1.29 [Tab 5 FD: -1.30])"
         )
         print(
             f"VED Thin-Seam 2B Zener (k = 0, r_0 = 1, w0 = -0.9216) Chi2: {chi2_2bz_r0:.2f} "
-            f"(Delta Chi2_Planck = {dchi2_2bz_r0_pl:+.2f}, vs. Best-Fit = {dchi2_2bz_r0_opt:+.2f}, Delta AIC_opt = {dchi2_2bz_r0_opt - 2.0:+.2f}; Paper Tab 5: -1.16)"
+            f"(Delta Chi2_Planck = {dchi2_2bz_r0_pl:+.2f}, vs. Best-Fit = {dchi2_2bz_r0_opt:+.2f}, "
+            f"Delta AIC_opt = {dchi2_2bz_r0_opt - 2.0:+.2f}; Paper Eq. 108 / Tab 8: -1.15 [Tab 5 FD: -1.16])"
         )
         print(
             f"VED Thin-Seam Pure Elastic (k = 0, w = -1, Om_m = 0.3116) Chi2: {chi2_thin_el:.2f} "
-            f"(Delta Chi2_Planck = {dchi2_thin_el_pl:+.2f}; Paper Tab 5: +0.44)"
+            f"(Delta Chi2_Planck = {dchi2_thin_el_pl:+.2f}; Paper Sec. 8.3.5 / Tab 5: +0.44)"
         )
     else:
         print(f"Planck LCDM (Om = {OM_PLANCK:.4f} fixed) Marg. Chi2:        {chi2_pl:.2f}")
         print(f"Best-Fit LCDM (Om = {om_lcdm_opt:.4f} floated) Marg. Chi2:     {chi2_opt:.2f}")
         print(f"VED Static Thick-Seam (k = 0, Om_eff = {OM_EFF_THEORY:.4f}) Chi2:  {chi2_ved:.2f}")
         print(
-            f"-> Parenthetical Inclusive Check (Eq. 113, N=1590): Thick-Seam Delta Chi2 vs. Planck = {dchi2_vs_pl:+.2f} "
-            f"(Paper: +1.41); Thin-Seam 2B Zener [r_I=1, r_0=1] = [{dchi2_2bz_ri_pl:+.2f}, {dchi2_2bz_r0_pl:+.2f}]"
+            f"-> Parenthetical Inclusive Check (Eq. 108, N=1590): Thick-Seam Delta Chi2 vs. Planck = {dchi2_vs_pl:+.2f} "
+            f"(Paper: +1.41); Thin-Seam 2B Zener [r_I=1, r_0=1] = [{dchi2_2bz_ri_pl:+.2f}, {dchi2_2bz_r0_pl:+.2f}] (Paper: -1.17 to -1.01)"
         )
 
     return {
@@ -391,6 +453,8 @@ def run_shape_audit(mask_bool, label_str, use_mb_corr=True, is_primary_1580=True
         "shift_2bz_r0": shift_2bz_r0,
         "dchi2_2bz_ri_pl": dchi2_2bz_ri_pl,
         "dchi2_2bz_r0_pl": dchi2_2bz_r0_pl,
+        "dchi2_2bz_ri_opt": dchi2_2bz_ri_opt,
+        "dchi2_2bz_r0_opt": dchi2_2bz_r0_opt,
         "shift_thin_el": shift_thin_el,
         "dchi2_thin_el_pl": dchi2_thin_el_pl,
     }
@@ -405,7 +469,7 @@ res_1580 = run_shape_audit(
     is_primary_1580=True,
 )
 
-# Parenthetical inclusive zHD > 0.01 (N = 1590) sensitivity check referenced in Sec. 8.3.5 (Eq. 113)
+# Parenthetical inclusive zHD > 0.01 (N = 1590) sensitivity check referenced in Sec. 8.3.5 (Eq. 108)
 mask_all_z001 = data_table["zHD"] > 0.01
 res_1590 = run_shape_audit(
     mask_all_z001,
@@ -413,6 +477,17 @@ res_1590 = run_shape_audit(
     use_mb_corr=False,
     is_primary_1580=False,
 )
+
+if not SELF_TEST_MODE:
+    assert len(res_1580["z_hd"]) == 1580 and len(res_1590["z_hd"]) == 1590, (
+        f"Expected N=1580 and N=1590 rows, got {len(res_1580['z_hd'])} and {len(res_1590['z_hd'])}"
+    )
+    assert 0.330 < res_1580["om_opt"] < 0.335
+    assert abs(res_1580["dchi2_vs_pl"] - 1.34) < 0.05 and abs(res_1580["dchi2_vs_opt"] - 2.25) < 0.05
+    assert -1.36 < res_1580["dchi2_2bz_ri_pl"] < res_1580["dchi2_2bz_r0_pl"] < -1.08
+    assert abs(res_1580["dchi2_thin_el_pl"] - 0.44) < 0.05
+    assert abs(res_1590["dchi2_vs_pl"] - 1.41) < 0.05
+    assert -1.25 < res_1590["dchi2_2bz_ri_pl"] < res_1590["dchi2_2bz_r0_pl"] < -0.95
 
 # Check exact curve amplitudes across [0.01, 2.26]
 z_dense = np.linspace(0.01, float(np.max(res_1580["z_hd"])), 600)
@@ -432,10 +507,10 @@ max_2bz_abs = max(float(np.max(np.abs(diff_2bz_ri_pl_dense))), float(np.max(np.a
 print(
     f"\nDirect-Sum Shape Span across [0.01, {z_dense[-1]:.2f}]:\n"
     f"  Static Thick-Seam vs. Planck max |diff| = {np.max(np.abs(diff_pl_dense)):.4f} mag "
-    f"(peak-to-peak {np.ptp(diff_pl_dense):.4f} mag, centered +/-{centered_pl_halfspan:.3f} mag; Paper: <=0.027 / 0.030 / +-0.016);\n"
+    f"(peak-to-peak {np.ptp(diff_pl_dense):.4f} mag, centered +/-{centered_pl_halfspan:.3f} mag; Paper: <=0.027 / 0.030 / +-0.015);\n"
     f"  Static Thick-Seam vs. Best-Fit LCDM max |diff| = {np.max(np.abs(diff_opt_dense)):.4f} mag (Paper: <=0.010);\n"
     f"  Thin-Seam 2B Zener [r_I=1, r_0=1] vs. Planck max |diff| = {max_2bz_abs:.4f} mag "
-    f"(peak-to-peak {np.ptp(diff_2bz_ri_pl_dense):.4f}-{np.ptp(diff_2bz_r0_pl_dense):.4f} mag)"
+    f"(peak-to-peak {np.ptp(diff_2bz_ri_pl_dense):.4f}-{np.ptp(diff_2bz_r0_pl_dense):.4f} mag; Paper: <=0.016 / ptp 0.024-0.027)"
 )
 
 # ==========================================
