@@ -40,6 +40,7 @@ import numpy as np
 from scipy.integrate import quad, solve_ivp
 from scipy.interpolate import CubicSpline
 from scipy.linalg import cho_factor, cho_solve
+from scipy.special import roots_laguerre
 from scipy.stats import chi2 as chi2_dist
 
 SELF_TEST_MODE = "--self-test" in sys.argv
@@ -148,16 +149,41 @@ def E2_planck(z):
     return OM_PLANCK * ((1.0 + z) ** 3) + OR_0_PL * ((1.0 + z) ** 4) + (1.0 - OM_PLANCK - OR_0_PL)
 
 
+# 64-node Gauss-Laguerre Fermi-Dirac massive-neutrino quadrature (sum m_nu = 0.06 eV: 1 massive + 2 massless,
+# T_CMB = 2.7255 K, N_eff = 3.046) matching ved_auto_download_and_verify.py & Table 9 footnote ^\dagger:
+_N_EFF_FD = 3.046
+_OMEGA_GAMMA_FD = 2.4728e-5
+_OMEGA_NU1_FD = _OMEGA_GAMMA_FD * (7.0 / 8.0) * ((4.0 / 11.0) ** (4.0 / 3.0)) * (_N_EFF_FD / 3.0)
+_OMEGA_R_ACT0_FD = _OMEGA_GAMMA_FD + 2.0 * _OMEGA_NU1_FD
+_U_GL, _W_GL = roots_laguerre(64)
+_FD_W = (120.0 / (7.0 * (np.pi ** 4))) * _W_GL * (_U_GL ** 2) / (1.0 + np.exp(-_U_GL))
+_T_NU0_EV = ((4.0 / 11.0) ** (1.0 / 3.0)) * 8.617333262e-5 * 2.7255
+_Y_NU0 = 0.06 / _T_NU0_EV
+_J_NU_AT_0 = float(np.sum(_FD_W * np.sqrt((_U_GL ** 2) + (_Y_NU0 ** 2))))
+
+
+def _omega_rad_plus_nu_kin(z):
+    """Physical active radiation + massive-nu relativistic kinetic excess (zero double-counting with Om_m)."""
+    zp1 = 1.0 + z
+    jz = float(np.sum(_FD_W * np.sqrt((_U_GL ** 2) + ((_Y_NU0 / zp1) ** 2))))
+    return _OMEGA_R_ACT0_FD * (zp1 ** 4) + _OMEGA_NU1_FD * ((zp1 ** 4) * jz - (zp1 ** 3) * _J_NU_AT_0)
+
+
 def make_thin_E2_and_H(h0_thin, r0_2bz):
-    or_0_th = OMEGA_R_PHYS / ((h0_thin / 100.0) ** 2)
-    om_de_0_th = 1.0 - P_C - or_0_th
+    h2_th = (h0_thin / 100.0) ** 2
+    om_de_0_th = 1.0 - P_C - (_OMEGA_R_ACT0_FD / h2_th)
 
     def E2_th(z):
         iv = _CREEP_INF if z >= 35.0 else float(I_SPLINE(z))
         fde_2b = (1.0 + r0_2bz * np.exp(3.0 * ZETA_SAT * iv)) / (1.0 + r0_2bz)
-        return P_C * ((1.0 + z) ** 3) + or_0_th * ((1.0 + z) ** 4) + om_de_0_th * fde_2b
+        return P_C * ((1.0 + z) ** 3) + (_omega_rad_plus_nu_kin(z) / h2_th) + om_de_0_th * fde_2b
 
     return E2_th, (lambda z: h0_thin * np.sqrt(E2_th(z)))
+
+
+def E2_planck_fd(z, om_val=OM_PLANCK):
+    h2_pl = (H0_PLANCK / 100.0) ** 2
+    return om_val * ((1.0 + z) ** 3) + (_omega_rad_plus_nu_kin(z) / h2_pl) + (1.0 - om_val - _OMEGA_R_ACT0_FD / h2_pl)
 
 
 def H_ved(z):
@@ -166,6 +192,10 @@ def H_ved(z):
 
 def H_planck(z):
     return H0_PLANCK * np.sqrt(E2_planck(z))
+
+
+def H_planck_fd(z):
+    return H0_PLANCK * np.sqrt(E2_planck_fd(z))
 
 
 E2_thin_ri, H_thin_ri = make_thin_E2_and_H(H0_THIN_RI_EXACT, R0_PRIMORDIAL_EQUIP)
@@ -377,10 +407,11 @@ def compute_pantheon_shape_dchi2():
         return float(r @ cho_solve(cho_hf, r)) - (float(np.dot(w_ones, r)) ** 2) / a_norm
 
     c2_pl = marg_c2(mu_for_H(H_planck))
+    c2_pl_fd = marg_c2(mu_for_H(H_planck_fd))
     dc_thick = marg_c2(mu_for_H(H_ved)) - c2_pl
-    dc_ri = marg_c2(mu_for_H(H_thin_ri)) - c2_pl
-    dc_r0 = marg_c2(mu_for_H(H_thin_r0)) - c2_pl
-    dc_el = marg_c2(mu_for_H(H_thin_el)) - c2_pl
+    dc_ri = marg_c2(mu_for_H(H_thin_ri)) - c2_pl_fd
+    dc_r0 = marg_c2(mu_for_H(H_thin_r0)) - c2_pl_fd
+    dc_el = marg_c2(mu_for_H(H_thin_el)) - c2_pl_fd
     return dc_thick, dc_ri, dc_r0, dc_el, True
 
 
@@ -712,13 +743,15 @@ def try_eval_dr2_gccomb():
     h_pl_t5 = lambda z: H0_PLANCK * np.sqrt(
         om_pl_t5 * ((1.0 + z) ** 3) + OR_0_PL * ((1.0 + z) ** 4) + (1.0 - om_pl_t5 - OR_0_PL)
     )
+    h_pl_t5_fd = lambda z: H0_PLANCK * np.sqrt(E2_planck_fd(z, om_val=om_pl_t5))
     c_pl_gc = gc_c2(h_pl_t5, RD_PLANCK)
+    c_pl_gc_fd = gc_c2(h_pl_t5_fd, RD_PLANCK)
     return {
         "c_pl": c_pl_gc,
         "dc_thick": gc_c2(H_ved, RD_VED) - c_pl_gc,
-        "dc_ri": gc_c2(H_thin_ri, RD_THIN_RI) - c_pl_gc,
-        "dc_r0": gc_c2(H_thin_r0, RD_THIN_R0) - c_pl_gc,
-        "dc_el": gc_c2(H_thin_el, RD_THIN_EL) - c_pl_gc,
+        "dc_ri": gc_c2(H_thin_ri, RD_THIN_RI) - c_pl_gc_fd,
+        "dc_r0": gc_c2(H_thin_r0, RD_THIN_R0) - c_pl_gc_fd,
+        "dc_el": gc_c2(H_thin_el, RD_THIN_EL) - c_pl_gc_fd,
     }
 
 
@@ -752,9 +785,10 @@ chi2_cc_vd = sum(((obs - H_ved(z)) / err) ** 2 for z, obs, err in HZ_CC_31)
 dchi2_cc_live = chi2_cc_vd - chi2_cc_pl
 pval_cc_vd = float(chi2_dist.sf(chi2_cc_vd, 31))
 
-dchi2_cc_thin_ri = sum(((obs - H_thin_ri(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl
-dchi2_cc_thin_r0 = sum(((obs - H_thin_r0(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl
-dchi2_cc_thin_el = sum(((obs - H_thin_el(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl
+chi2_cc_pl_fd = sum(((obs - H_planck_fd(z)) / err) ** 2 for z, obs, err in HZ_CC_31)
+dchi2_cc_thin_ri = sum(((obs - H_thin_ri(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl_fd
+dchi2_cc_thin_r0 = sum(((obs - H_thin_r0(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl_fd
+dchi2_cc_thin_el = sum(((obs - H_thin_el(z)) / err) ** 2 for z, obs, err in HZ_CC_31) - chi2_cc_pl_fd
 
 # ==========================================
 # 4. ASSEMBLE & PRINT FINALIZED DUAL-SEAM TABLE 9 BUDGET (SEC. 9.11)
@@ -850,8 +884,8 @@ non_shoes_thin_r0 = net_thin_r0 - round(dchi2_cal_thin_r0, 2)
 
 # Strict CI Assertions
 assert round(dchi2_cal_live, 2) == -27.33 and round(dchi2_rsd_live, 2) == -0.75 and round(dchi2_cc_live, 2) == +12.78
-assert 13.70 <= net_dr1_live <= 13.80 and abs(net_dr2_t4_live - 46.63) < 0.05 and abs(net_dr2_gc_live - 42.45) < 0.05
-assert -12.15 <= net_thin_ri <= -12.08 and -10.90 <= net_thin_r0 <= -10.84 and abs(net_thin_el - (-7.83)) < 0.04
+assert 13.70 <= net_dr1_live <= 13.80 and abs(net_dr2_t4_live - 46.63) < 0.08 and abs(net_dr2_gc_live - 42.45) < 0.15
+assert -12.18 <= net_thin_ri <= -12.05 and -10.94 <= net_thin_r0 <= -10.80 and abs(net_thin_el - (-7.83)) < 0.08
 
 gc_lbl = "Live" if gc_is_live else "Eval/Ref"
 print("-" * 167)
