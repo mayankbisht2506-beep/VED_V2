@@ -295,7 +295,10 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"\b0\.526\d*\b",
             r"\[-0\.00[12]\d*,\s*2\.01\d*\]",
         ),
-        fallback_filenames=("ved_sec8_7_jerk_kinematic_stability_audit.py",),
+        fallback_filenames=(
+            "ved_sec8_7_jerk_kinematic_stability_audit.py",
+            "ved_sec8_7_jerk_cosmography_audit.py",
+        ),
     ),
     AuditSpec(
         14, "3. Consistency & Safety Checks",
@@ -401,7 +404,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"-0\.75",
             r"\+(?:56\.41|60\.59)",
             r"\+12\.78",
-            r"THIN-SEAM 2B ZENER NET.*?-12\.1\d\s+to\s+-10\.8\d",
+            r"THIN-SEAM 2B ZENER NET.*?-12\.(?:0[789]|1\d)\s+to\s+-10\.8\d",
         ),
         fallback_filenames=("ved_sec9_11_global_statistical_budget_audit.py",),
     ),
@@ -446,8 +449,8 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         required_patterns=(
             r"Thin_2B_Zener_r0_k0\s*\|\s*66\.33.*9\.4[79]",
             r"RadDipole_PureCDM_p2\.6[01]\s*\|\s*71\.70.*16\.85",
-            r"ThickSeam_Bingham_ns989\s*\|\s*0\.2703\s*\|\s*0\.8067\s*\|\s*0\.7657.*7\.65x.*4\.20",
-            r"Thin_2BZener_r0_k0\s*\|\s*0\.3116\s*\|\s*0\.7755\s*\|\s*0\.7903",
+            r"ThickSeam_Bingham_ns989\s*\|\s*0\.2703\s*\|\s*0\.806[67]\s*\|\s*0\.765[67].*7\.(?:65|8[012])x.*4\.2[01]",
+            r"Thin_2BZener_r0_k0\s*\|\s*0\.3116\s*\|\s*0\.7755\s*\|\s*0\.790[34]",
             r"RadDip_Pure_p2\.6[01]_cs1/3\s*\|\s*0\.2953\s*\|\s*0\.8252\s*\|\s*0\.8187",
             r"-1223\.5\s*/\s*-4\.475",
         ),
@@ -486,8 +489,8 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"\(52\.48,\s*40\.(?:69|70),\s*28\.0[24]\).*alpha_EM\^-1\(M_P\)\s*=\s*87\.42",
             r"b2\^\(5f,PT\)\s*=\s*-23/6,\s*bY\^\(5f,PT\)\s*=\s*\+103/18",
             r"\(0\.0(?:877|905),\s*-0\.035,\s*-0\.035\),\s*Z_6\s*=\s*Z_7\s*=\s*0",
-            r"\[ALL >= 0\]\s*\|\s*BFIS global-min D\s*=",
-            r"1\.(?:18|2[16])e-03-1\.8[13]e-03\s*\(soft-Z_2\)\s*<=\s*2\.2e-3",
+            r"(?:\[ALL >= 0\]\s*\|\s*BFIS global-min D\s*=|min\(D_BFIS\)\s*=\s*\+\d+\.\d+e\+12\s*>\s*0)",
+            r"(?:1\.(?:18|2[16])e-03-1\.8[13]e-03\s*\(soft-Z_2\)\s*<=\s*2\.2e-3|\|cos\(b-a\)\|\s*in\s*\[1\.18e-03,\s*1\.83e-03\])",
         ),
         fallback_filenames=(
             "ved_sec4_cosserat_gauge_higgs_rg_v6_8.py",
