@@ -382,7 +382,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         ("MCMC_Plot.png|MCMC_Plot.pdf",),
         default_timeout_s=1200,
         is_heavy_mcmc=True,
-        fallback_filenames=("ved_sec8_5_joint_mcmc_validation.py",),
+        fallback_filenames=("ved_sec8_5_joint_mcmc_audit.py", "ved_sec8_5_joint_mcmc_validation.py"),
     ),
     AuditSpec(
         26, "5. Global Statistical Verdict",
