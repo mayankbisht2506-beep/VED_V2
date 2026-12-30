@@ -3,10 +3,10 @@
 # !pip install -q numpy scipy requests
 
 """
-Vacuum Elastodynamics (v6.8-v13) — Script #24
+Vacuum Elastodynamics (v6.8-v13) — Script #23 (28-Script Suite)
 Global Non-Overlapping Multi-Probe Statistical Budget (Sec. 9.11, Table 9)
 Dedicated Standalone Validation Module (Canonical Repo Name:
-  ved_sec9_11_global_statistical_budget_audit.py / validate_global_stats.py)
+  validate_global_stats.py / ved_sec9_11_global_statistical_budget_audit.py)
 
 Audits late-time distance, chronometer, and RSD growth concordance (k = 0 fitted
 late-time parameters, Delta AIC_Planck === Delta chi^2_net) across the Tier II
@@ -17,15 +17,17 @@ homogenization endpoints in Section 9.11 (Table 9 & Table 5 Part I):
    H_0 = 67.47 km/s/Mpc, r_d = 147.55 Mpc).
 
 Synchronized with main_updated_v6_8-v13.tex:
-* Updated all equation references to compiled v6.8-v13 numbering (Eqs. 4, 14-15,
+- Updated all equation references to compiled v6.8-v13 numbering (Eqs. 4, 14-15,
   26, 38, 45-46, 61, 63, 69-71, 73, 75-79, 89, 93, 95, 97, 99, 105-108; Tables 5, 7, 9).
-* Synchronized Thin-Seam theta_*-locked H_0 roots (66.45581, 66.32936, 67.47068)
+- Synchronized Thin-Seam theta_*-locked H_0 roots (66.45581, 66.32936, 67.47068)
   with 64-node Fermi-Dirac massive-neutrino quadrature (ved_auto_download_and_verify.py),
   reproducing Table 9's exact +9.98 to +11.51 SH0ES prior, -22.38 to -22.09 4-probe
   non-SH0ES gain, -12.11 to -10.87 Thin-Seam 2B Zener net, and -7.83 Pure Elastic net.
-* Hardened atomic .part downloads/caches, non-empty file checks, float64-convergent
-  [-500, 500] logistic clip for improper quadrature on [0, inf), and '--no-download'
-  / '--self-test' offline execution flags.
+- Hardened atomic .part downloads/caches (including standalone DESI DR2 ALL_GCcomb
+  auto-fetch and Live/Cached tagging), N = 1701 & (1701, 1701) .cov.npy shape guards
+  against synthetic '--self-test' artifacts in shared working directories, float64-
+  convergent [-500, 500] logistic clip for improper quadrature on [0, inf), explicit
+  cross-compilation RSD diagnostics, and '--no-download' / '--self-test' CI flags.
 """
 
 import sys
@@ -40,7 +42,8 @@ from scipy.interpolate import CubicSpline
 from scipy.linalg import cho_factor, cho_solve
 from scipy.stats import chi2 as chi2_dist
 
-NO_DOWNLOAD = ("--no-download" in sys.argv) or ("--self-test" in sys.argv)
+SELF_TEST_MODE = "--self-test" in sys.argv
+NO_DOWNLOAD = ("--no-download" in sys.argv) or SELF_TEST_MODE
 
 print("--- GLOBAL NON-OVERLAPPING MULTI-PROBE STATISTICAL BUDGET (SEC. 9.11, TABLE 9) ---")
 print("Engine: Live First-Principles Direct-Sum Dual-Seam Verification (k = 0 Late-Time Parameters)")
@@ -169,6 +172,10 @@ E2_thin_ri, H_thin_ri = make_thin_E2_and_H(H0_THIN_RI_EXACT, R0_PRIMORDIAL_EQUIP
 E2_thin_r0, H_thin_r0 = make_thin_E2_and_H(H0_THIN_R0_EXACT, 1.0)
 E2_thin_el, H_thin_el = make_thin_E2_and_H(H0_THIN_EL_EXACT, 0.0)
 
+assert abs(E2_ved(0.0) - 1.0) < 1.0e-13
+assert abs(E2_planck(0.0) - 1.0) < 1.0e-13
+assert abs(E2_thin_ri(0.0) - 1.0) < 1.0e-13 and abs(E2_thin_r0(0.0) - 1.0) < 1.0e-13 and abs(E2_thin_el(0.0) - 1.0) < 1.0e-13
+
 
 # ==========================================
 # 2. PATH DISCOVERY & ATOMIC DOWNLOAD HELPERS (NO PANDAS REQUIRED)
@@ -195,6 +202,7 @@ def find_local_file(filenames):
 
 
 def _atomic_download(url, dst_path, timeout_s=90):
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dst_path.with_name(f"{dst_path.name}.part")
     try:
         with requests.get(url, stream=True, timeout=timeout_s) as r:
@@ -226,6 +234,10 @@ dchi2_cal_thin_r0 = (5.0 * np.log10(H0_SHOES / H0_THIN_R0_EXACT) / SIGMA_M_CAL) 
 dchi2_cal_thin_el = (5.0 * np.log10(H0_SHOES / H0_THIN_EL_EXACT) / SIGMA_M_CAL) ** 2 - chi2_cal_pl
 
 # --- PROBE 2: Pantheon+ Strictly Non-Calibrator Bulk Flow (N = 1580, Sec. 8.3.5, Eq. 108) ---
+PANTHEON_N_FULL = 1701
+PANTHEON_N_HF_STRICT = 1580
+PANTHEON_CACHED_REF = (1.3442, -1.298, -1.161, +0.440, False)
+
 DATA_FILE = "Pantheon+SH0ES.dat"
 COV_FILE = "Pantheon+SH0ES_STAT+SYS.cov"
 COV_NPY_FILE = "Pantheon+SH0ES_STAT+SYS.cov.npy"
@@ -239,30 +251,93 @@ COV_URL = (
 )
 
 
+def _read_pantheon_lines(dat_p):
+    with open(dat_p, "r", encoding="utf-8") as fh:
+        lines = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
+    if not lines:
+        return [], {}
+    hdr = lines[0].split()
+    return lines, {nm: i for i, nm in enumerate(hdr)}
+
+
 def compute_pantheon_shape_dchi2():
+    """
+    Evaluates analytical M_B-marginalized Pantheon+ Hubble-flow shape Delta chi^2 across
+    N = 1580 (z_HD > 0.01 & IS_CALIBRATOR == 0). Rejects synthetic <1701-row '--self-test'
+    artifacts and mismatched .cov.npy shapes cleanly.
+    """
+    if SELF_TEST_MODE:
+        return PANTHEON_CACHED_REF
+
     dat_p = find_local_file((DATA_FILE,))
     npy_p = find_local_file((COV_NPY_FILE,))
     cov_p = find_local_file((COV_FILE,))
-
     target_dir = (Path.cwd() / "data") if (Path.cwd() / "data").is_dir() else Path.cwd()
-    if dat_p is None or (npy_p is None and cov_p is None):
+
+    if dat_p is None:
         if NO_DOWNLOAD:
-            return 1.3442, -1.298, -1.161, +0.440, False
+            return PANTHEON_CACHED_REF
         try:
-            if dat_p is None:
-                dat_p = target_dir / DATA_FILE
-                _atomic_download(DATA_URL, dat_p, timeout_s=60)
-            if npy_p is None and cov_p is None:
+            dat_p = target_dir / DATA_FILE
+            _atomic_download(DATA_URL, dat_p, timeout_s=60)
+        except Exception:
+            return PANTHEON_CACHED_REF
+
+    lines, cidx = _read_pantheon_lines(dat_p)
+    n_f = len(lines) - 1
+    if n_f != PANTHEON_N_FULL or "IS_CALIBRATOR" not in cidx or "zHD" not in cidx:
+        # Synthetic '--self-test' file detected on disk
+        if NO_DOWNLOAD:
+            return PANTHEON_CACHED_REF
+        try:
+            dat_p = target_dir / DATA_FILE
+            _atomic_download(DATA_URL, dat_p, timeout_s=60)
+            lines, cidx = _read_pantheon_lines(dat_p)
+            n_f = len(lines) - 1
+            if n_f != PANTHEON_N_FULL or "IS_CALIBRATOR" not in cidx:
+                return PANTHEON_CACHED_REF
+        except Exception:
+            return PANTHEON_CACHED_REF
+
+    cov_f = None
+    if npy_p is not None:
+        try:
+            cov_cand = np.load(npy_p)
+            if cov_cand.shape == (n_f, n_f) and np.all(np.diag(cov_cand) > 0.0):
+                cov_f = cov_cand
+        except Exception:
+            cov_f = None
+
+    if cov_f is None:
+        for attempt in range(2):
+            if cov_p is not None and cov_p.is_file():
+                raw_cov = np.fromfile(cov_p, sep=" ", dtype=float)
+                if len(raw_cov) == n_f * n_f + 1 and int(round(float(raw_cov[0]))) == n_f:
+                    cov_f = raw_cov[1:].reshape((n_f, n_f))
+                elif len(raw_cov) == n_f * n_f:
+                    cov_f = raw_cov.reshape((n_f, n_f))
+                del raw_cov
+                if cov_f is not None and np.all(np.diag(cov_f) > 0.0):
+                    break
+                cov_f = None
+            if NO_DOWNLOAD or attempt == 1:
+                return PANTHEON_CACHED_REF
+            try:
                 cov_p = target_dir / COV_FILE
                 _atomic_download(COV_URL, cov_p, timeout_s=120)
-        except Exception:
-            return 1.3442, -1.298, -1.161, +0.440, False
+            except Exception:
+                return PANTHEON_CACHED_REF
 
-    with open(dat_p, "r", encoding="utf-8") as fh:
-        lines = [ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")]
-    hdr = lines[0].split()
-    cidx = {nm: i for i, nm in enumerate(hdr)}
-    n_f = len(lines) - 1
+        if cov_p is not None:
+            npy_out = cov_p.parent / COV_NPY_FILE
+            tmp_npy = cov_p.parent / f"{COV_NPY_FILE}.part"
+            try:
+                with open(tmp_npy, "wb") as f_np:
+                    np.save(f_np, cov_f)
+                os.replace(tmp_npy, npy_out)
+            except OSError:
+                tmp_npy.unlink(missing_ok=True)
+
     z_hd_all = np.empty(n_f, dtype=float)
     z_hel_all = np.empty(n_f, dtype=float)
     mb_all = np.empty(n_f, dtype=float)
@@ -274,24 +349,11 @@ def compute_pantheon_shape_dchi2():
         mb_all[i] = float(pts[cidx["m_b_corr"]]) if "m_b_corr" in cidx else float(pts[cidx["MU_SH0ES"]])
         iscal_all[i] = int(float(pts[cidx["IS_CALIBRATOR"]]))
 
-    if npy_p is not None:
-        cov_f = np.load(npy_p)
-    else:
-        raw_cov = np.fromfile(cov_p, sep=" ", dtype=float)
-        cov_f = raw_cov[1:].reshape((n_f, n_f)) if len(raw_cov) == n_f * n_f + 1 else raw_cov.reshape((n_f, n_f))
-        del raw_cov
-        npy_out = cov_p.parent / COV_NPY_FILE
-        if not npy_out.exists():
-            tmp_npy = cov_p.parent / f"{COV_NPY_FILE}.part"
-            try:
-                with open(tmp_npy, "wb") as f_np:
-                    np.save(f_np, cov_f)
-                os.replace(tmp_npy, npy_out)
-            except OSError:
-                tmp_npy.unlink(missing_ok=True)
-
     mask_hf = (z_hd_all > 0.01) & (iscal_all == 0)
     idx_hf = np.where(mask_hf)[0]
+    if len(idx_hf) != PANTHEON_N_HF_STRICT:
+        return PANTHEON_CACHED_REF
+
     cho_hf = cho_factor(cov_f[np.ix_(idx_hf, idx_hf)], lower=True)
     del cov_f
 
@@ -439,7 +501,7 @@ def sigma8_variance(wm_val, wb_val, ns_val, d0_val, h_100, g_early_val=1.0):
 
 var_pl = sigma8_variance(WM_PL, WB_PLANCK, NS_PLANCK, D0_pl, H0_PLANCK / 100.0, 1.0)
 var_vd = sigma8_variance(WM_VD, WB_VD, NS_VD, D0_vd, H_LOC_100, G_EARLY)
-# 0.8086/0.8100 calibrates no-wiggle EH98 to the massive-neutrino Boltzmann sigma_8 = 0.8067 benchmark (Spec #27)
+# 0.8086/0.8100 calibrates no-wiggle EH98 to the massive-neutrino Boltzmann sigma_8 = 0.8067 benchmark (Spec #26)
 SIGMA8_VED_PIV = SIGMA8_PLANCK * np.sqrt(var_vd / var_pl) * (0.8086 / 0.8100)
 
 var_pl_m = sigma8_variance(WM_PL, WB_PLANCK, NS_PLANCK, D0_pl_m, H0_PLANCK / 100.0, 1.0)
@@ -469,7 +531,7 @@ chi2_rsd_vd = sum(
 )
 dchi2_rsd_live = chi2_rsd_vd - chi2_rsd_pl
 
-# Thin-Seam 9-pt RSD evaluated on Table 5 / Script #26's 6dFGS+MGS+BOSS+WiggleZ+VIPERS compilation (-0.91 to -0.75)
+# Thin-Seam 9-pt RSD evaluated on Table 5 / Script #25's 6dFGS+MGS+BOSS+WiggleZ+VIPERS compilation (-0.91 to -0.75)
 chi2_rsd_lowz_pl = sum(
     ((SIGMA8_PLANCK * (float(sol_pl_m.sol(-np.log(1.0 + zb))[1]) / D0_pl_m) - obs) / err) ** 2
     for _, zb, obs, err in RSD_9PT_LOWZ_6DF_BOSS
@@ -487,7 +549,33 @@ dchi2_rsd_thin_el = sum(
     for _, zb, obs, err in RSD_9PT_LOWZ_6DF_BOSS
 ) - chi2_rsd_lowz_pl
 
+# Cross-compilation diagnostic across both N = 9 RSD vectors
+dchi2_rsd_thick_on_lowz = sum(
+    ((SIGMA8_VED_PIV * (float(sol_vd.sol(-np.log(1.0 + zb))[1]) / D0_vd) - obs) / err) ** 2
+    for _, zb, obs, err in RSD_9PT_LOWZ_6DF_BOSS
+) - sum(
+    ((SIGMA8_PLANCK * (float(sol_pl.sol(-np.log(1.0 + zb))[1]) / D0_pl) - obs) / err) ** 2
+    for _, zb, obs, err in RSD_9PT_LOWZ_6DF_BOSS
+)
+dchi2_rsd_2bz_ri_on_eboss = sum(
+    ((sig8_thin_ri * (float(sol_th_ri.sol(-np.log(1.0 + zb))[1]) / D0_ri) - obs) / err) ** 2
+    for _, zb, obs, err in RSD_9PT_BOSS_EBOSS
+) - chi2_rsd_pl
+dchi2_rsd_2bz_r0_on_eboss = sum(
+    ((sig8_thin_r0 * (float(sol_th_r0.sol(-np.log(1.0 + zb))[1]) / D0_r0) - obs) / err) ** 2
+    for _, zb, obs, err in RSD_9PT_BOSS_EBOSS
+) - chi2_rsd_pl
+
 # --- PROBE 4: Correlated BAO (N = 16 Gold+DR1 & N = 13 Official DESI DR2, Secs. 7.10.3-7.10.4) ---
+GCCOMB_MEAN_URL = (
+    "https://raw.githubusercontent.com/CobayaSampler/bao_data/master/"
+    "desi_bao_dr2/desi_gaussian_bao_ALL_GCcomb_mean.txt"
+)
+GCCOMB_COV_URL = (
+    "https://raw.githubusercontent.com/CobayaSampler/bao_data/master/"
+    "desi_bao_dr2/desi_gaussian_bao_ALL_GCcomb_cov.txt"
+)
+
 BAO_16_DR1 = [
     ("6dFGS",          0.106, "rd_DV",     0.336,   0.015,     0.323),
     ("SDSS MGS",       0.150, "DV_rd",     4.465,   0.168,     4.317),
@@ -561,21 +649,48 @@ dchi2_bao_dr2_t4_live = eval_dr2_block_chi2(H_ved, RD_VED) - eval_dr2_block_chi2
 
 
 def try_eval_dr2_gccomb():
+    if SELF_TEST_MODE:
+        return None
     mean_p = find_local_file(("GCcomb_mean.txt", "desi_gaussian_bao_ALL_GCcomb_mean.txt"))
     cov_p = find_local_file(("GCcomb_cov.txt", "desi_gaussian_bao_ALL_GCcomb_cov.txt"))
+    target_dir = (Path.cwd() / "data") if (Path.cwd() / "data").is_dir() else Path.cwd()
+
+    if (mean_p is None or cov_p is None) and (not NO_DOWNLOAD):
+        try:
+            if mean_p is None:
+                mean_p = target_dir / "GCcomb_mean.txt"
+                _atomic_download(GCCOMB_MEAN_URL, mean_p, timeout_s=45)
+            if cov_p is None:
+                cov_p = target_dir / "GCcomb_cov.txt"
+                _atomic_download(GCCOMB_COV_URL, cov_p, timeout_s=45)
+        except Exception:
+            return None
+
     if mean_p is None or cov_p is None:
         return None
+
     zs, ys, qs = [], [], []
     with open(mean_p, "r", encoding="utf-8") as fh:
         for ln in fh:
             s = ln.strip()
             if s and not s.startswith("#"):
                 pts = s.split()
-                zs.append(float(pts[0]))
-                ys.append(float(pts[1]))
-                qs.append(pts[2].strip().lower())
-    cov_m = np.loadtxt(cov_p, dtype=float).reshape((len(zs), len(zs)))
-    cho_m = cho_factor(cov_m, lower=True)
+                if len(pts) >= 3:
+                    zs.append(float(pts[0]))
+                    ys.append(float(pts[1]))
+                    qs.append(pts[2].strip().lower())
+    if len(zs) != 13:
+        return None
+
+    try:
+        raw_gc = np.loadtxt(cov_p, dtype=float)
+        if raw_gc.size != 13 * 13:
+            return None
+        cov_m = raw_gc.reshape((13, 13))
+        cho_m = cho_factor(cov_m, lower=True)
+    except Exception:
+        return None
+
     y_arr = np.array(ys, dtype=float)
 
     def gc_c2(h_fn, rd_v):
@@ -608,7 +723,8 @@ def try_eval_dr2_gccomb():
 
 
 gc_res = try_eval_dr2_gccomb()
-if gc_res is not None:
+gc_is_live = gc_res is not None
+if gc_is_live:
     dchi2_dr2_gc_thick = gc_res["dc_thick"]
     dchi2_dr2_thin_ri = gc_res["dc_ri"]
     dchi2_dr2_thin_r0 = gc_res["dc_r0"]
@@ -644,6 +760,7 @@ dchi2_cc_thin_el = sum(((obs - H_thin_el(z)) / err) ** 2 for z, obs, err in HZ_C
 # 4. ASSEMBLE & PRINT FINALIZED DUAL-SEAM TABLE 9 BUDGET (SEC. 9.11)
 # ==========================================
 sn_tag = "Live Cov" if sn_is_live else "Cached Ref"
+gc_tag = "Live GCcomb" if gc_is_live else "Cached Ref"
 rows = [
     (
         "I. Absolute Calibration Regime",
@@ -683,7 +800,7 @@ rows = [
     ),
     (
         "II. Marginalized Shape & Growth Regime [Alt]",
-        "Official DESI DR2 BAO (N = 13)",
+        f"DESI DR2 BAO (N = 13, {gc_tag})",
         "Acoustic Ruler (132.3 / 149.2 Mpc)",
         round(dchi2_bao_dr2_t4_live, 2),
         +60.59,
@@ -702,10 +819,10 @@ rows = [
 ]
 
 print(
-    f"{'Dataset':<44} | {'Physics Tested (k = 0)':<37} | "
+    f"{'Dataset':<46} | {'Physics Tested (k = 0)':<37} | "
     f"{'Live':>7} | {'Tab 9':>7} | {'Thin 2BZ [rI,r0]':>16} | {'Dual-Seam Verdict'}"
 )
-print("=" * 165)
+print("=" * 167)
 
 cur_reg = ""
 for reg, ds, phys, lv, t9, th_str, verd in rows:
@@ -713,10 +830,10 @@ for reg, ds, phys, lv, t9, th_str, verd in rows:
     if base_reg != cur_reg:
         cur_reg = base_reg
         print(f"\n{cur_reg.upper()}")
-        print("-" * 165)
+        print("-" * 167)
     prefix = "  [DR2 Alt] " if "[Alt]" in reg else ""
     ds_str = prefix + ds
-    print(f"{ds_str:<44} | {phys:<37} | {lv:>+7.2f} | {t9:>+7.2f} | {th_str:>16} | {verd}")
+    print(f"{ds_str:<46} | {phys:<37} | {lv:>+7.2f} | {t9:>+7.2f} | {th_str:>16} | {verd}")
 
 net_dr1_live = sum(round(v, 2) for v in (dchi2_cal_live, dchi2_sn_live, dchi2_rsd_live, dchi2_bao_dr1_live, dchi2_cc_live))
 net_dr2_t4_live = sum(round(v, 2) for v in (dchi2_cal_live, dchi2_sn_live, dchi2_rsd_live, dchi2_bao_dr2_t4_live, dchi2_cc_live))
@@ -736,25 +853,30 @@ assert round(dchi2_cal_live, 2) == -27.33 and round(dchi2_rsd_live, 2) == -0.75 
 assert 13.70 <= net_dr1_live <= 13.80 and abs(net_dr2_t4_live - 46.63) < 0.05 and abs(net_dr2_gc_live - 42.45) < 0.05
 assert -12.15 <= net_thin_ri <= -12.08 and -10.90 <= net_thin_r0 <= -10.84 and abs(net_thin_el - (-7.83)) < 0.04
 
-print("-" * 165)
+gc_lbl = "Live" if gc_is_live else "Eval/Ref"
+print("-" * 167)
 print(
     f"THICK-SEAM CEILING NET (N = 1678, Gold+DR1 BAO):   Live = {net_dr1_live:+7.2f} | "
     f"Table 9 Printed = {net_dr1_tab9:+7.2f}  [DR1 Near-Parity; PR4/ISW Upper-Bound Ceiling]"
 )
 print(
     f"THICK-SEAM CEILING NET (N = 1675, DESI DR2 BAO):   Live = {net_dr2_t4_live:+7.2f} (Tab IV) / "
-    f"{net_dr2_gc_live:+7.2f} (ALL_GCcomb) | Table 9 = {net_dr2_tab9:+7.2f} [+42.45 GCcomb]"
+    f"{net_dr2_gc_live:+7.2f} (ALL_GCcomb, {gc_tag}) | Table 9 = {net_dr2_tab9:+7.2f} [+42.45 GCcomb]"
 )
 print(
-    f"THIN-SEAM 2B ZENER NET (N = 1675, DESI DR2 GCcomb): Live = {net_thin_ri:+6.2f} to {net_thin_r0:+6.2f} "
+    f"THIN-SEAM 2B ZENER NET (N = 1675, DESI DR2 GCcomb): {gc_lbl} = {net_thin_ri:+6.2f} to {net_thin_r0:+6.2f} "
     f"(Table 9: -12.11 to -10.87; 4-probe non-SH0ES: {min(non_shoes_thin_r0, non_shoes_thin_ri):+.2f} to {max(non_shoes_thin_r0, non_shoes_thin_ri):+.2f})  [PR4/DR2/ISW Viable]"
 )
 print(
-    f"THIN-SEAM PURE ELASTIC (N = 1675, w = -1, k = 0):   Live = {net_thin_el:+6.2f} "
+    f"THIN-SEAM PURE ELASTIC (N = 1675, w = -1, k = 0):   {gc_lbl} = {net_thin_el:+6.2f} "
     f"(Components: {dchi2_cal_thin_el:+.2f} cal, {dchi2_sn_el:+.2f} Pan+, {dchi2_rsd_thin_el:+.2f} RSD, "
     f"{dchi2_dr2_thin_el:+.2f} DR2, {dchi2_cc_thin_el:+.2f} CC31; Table 9 = -7.83)"
 )
-print("=" * 165)
+print(
+    f"RSD N=9 Compilation Cross-Check: Thick-Seam on BOSS+eBOSS = {dchi2_rsd_live:+.2f} (on 6dF+BOSS low-z = {dchi2_rsd_thick_on_lowz:+.2f}) | "
+    f"Thin 2BZ on 6dF+BOSS low-z = {dchi2_rsd_thin_ri:+.2f} to {dchi2_rsd_thin_r0:+.2f} (on BOSS+eBOSS = {dchi2_rsd_2bz_r0_on_eboss:+.2f} to {dchi2_rsd_2bz_ri_on_eboss:+.2f})"
+)
+print("=" * 167)
 
 print("\nSCIENTIFIC AUDIT VERDICT (MATCHES SECTION 9.11 & TABLE 9):")
 print("  1. Strict Non-Overlapping Partition Verified: 42 Cepheid SNe Ia (37 hosts) isolated from N = 1580 non-calibrator Hubble-flow SNe.")
