@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Vacuum Elastodynamics (VED_V2) — Master 29-Script Verification & Audit Driver
-Reference: main_updated_v6_8-v12.tex (v6.8-v12: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
+Reference: main_updated_v6_8-v13.tex (v6.8-v13: Tier I Lattice-Gauge-RG & Tier II Dual-Seam / Pre-Rec p=3 Edition)
 
 Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPLBACKEND=Agg), performing:
 1. Optional pre-suite upstream dataset bootstrap via Script #26 (`ved_auto_download_and_verify.py --download-only`)
@@ -12,7 +12,7 @@ Executes all 29 validation scripts in /src/ (or repository root) headlessly (MPL
 3. Subprocess execution (`python -B`, PYTHONDONTWRITEBYTECODE=1) with configurable per-script timeouts,
    optional `--s26-mode` sub-mode routing for Script #26, and bidirectional /data/ cache + DESI DR2 alias linking.
 4. Output numerical hygiene checks (exit code, NaN/Inf overflow & RuntimeWarning detection, [ FAIL ] verdicts).
-5. Value-anchored v6.8-v12 manuscript benchmark regex matching (including Table 5 Part I k=0 Thick/Thin-Seam
+5. Value-anchored v6.8-v13 manuscript benchmark regex matching (including Table 5 Part I k=0 Thick/Thin-Seam
    and Part II k=1,2 Pre-Recombination Triple-Junction p=3 rows & AIC penalties) and fresh figure asset verification.
 6. Consolidated terminal scorecard + 'audit_verification_report.md' & '.json' export.
 """
@@ -35,8 +35,8 @@ from typing import Dict, List, Optional, Set, Tuple
 
 sys.dont_write_bytecode = True
 
-MANUSCRIPT_VERSION = "v6.8-v12"
-MANUSCRIPT_TEX_REF = "main_updated_v6_8-v12.tex"
+MANUSCRIPT_VERSION = "v6.8-v13"
+MANUSCRIPT_TEX_REF = "main_updated_v6_8-v13.tex"
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ class AuditSpec:
 
 
 # =============================================================================
-# SCRIPT #26 MODE-SPECIFIC BENCHMARK & REQUIRED PATTERN GROUPS (v6.8-v12)
+# SCRIPT #26 MODE-SPECIFIC BENCHMARK & REQUIRED PATTERN GROUPS (v6.8-v13)
 # =============================================================================
 S26_BENCHMARK_DEFAULT = r"-0\.8432\s*\|\s*0\.0523\s*\|\s*74\.27\s*\|\s*72\.3[01]"
 
@@ -114,8 +114,8 @@ def s26_patterns_for_mode(mode: str) -> Tuple[str, Tuple[str, ...]]:
 
 
 # =============================================================================
-# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v12)
-# Equation, Figure & Table numbers match compiled main_updated_v6_8-v12.tex:
+# CANONICAL 29-SCRIPT VALIDATION CATALOG (SYNCHRONIZED WITH VED_V2 GITHUB & v6.8-v13)
+# Equation, Figure & Table numbers match compiled main_updated_v6_8-v13.tex:
 #   Table 1 (Gauge RG), Table 2 (Dual-Scale Baryon/QCD Ledger), Table 3 (WL S8),
 #   Table 4 (16-pt BAO), Table 5 (Full-Cov Rheological Branch Audit: Part I k=0 & Part II k=1,2 Pre-Rec p=3),
 #   Table 6 (BBN), Table 7 (CC31), Table 8 (Pantheon+), Table 9 (Global Budget),
@@ -192,7 +192,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
         6, "2. Microphysics & Dark Sector",
         "audit_dm_xenon_vs_argon.py",
         "Secs. 2.3.3, 4.4, 6.6, 6.7.4 & 10.3 (Eqs. 11, 43-44, 52-53, 55-59)",
-        "Asymmetric Dirac vacancy (1002.4 GeV): LZ annual-avg/June ROI, sideband, Argon null & 2HDM+a depletion",
+        "Asymmetric Dirac vacancy (1002.4 GeV): LZ annual-avg/June ROI, sideband, inelastic Argon null & 2HDM+a depletion",
         r"7\.4(?:29|3)e-39\s*cm\^2",
         ("Figure_DM_Xenon_vs_Argon.png|Figure_DM_Xenon_vs_Argon.pdf",),
         required_patterns=(
@@ -200,7 +200,7 @@ AUDIT_CATALOG: Tuple[AuditSpec, ...] = (
             r"360\.(?:19|20)\s*keV",
             r"1\.31\s*-\s*3\.(?:19|20)\s*(?:convolved|events|annual)",
             r"3\.22x\s*-\s*4\.12x",
-            r"0\.000000\s*events",
+            r"0\.000000\s*(?:(?:tree-level\s+)?inelastic\s+)?events",
             r"10\.(?:78|8)\s*-\s*13\.(?:1\d*|2)\s*GeV",
         ),
         fallback_filenames=("ved_sec6_6_dm_xenon_argon_portal_audit.py",),
