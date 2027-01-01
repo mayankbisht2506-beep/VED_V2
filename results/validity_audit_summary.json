@@ -1,0 +1,396 @@
+{
+  "check_a": {
+    "pass": true,
+    "source_audit": {
+      "ved_bg_touches_rho_m": false,
+      "ved_pol_touches_rho_m": false,
+      "omega0_m_from_background_table": true,
+      "hmcode_uses_pba_Omega0_m_and_Omega0_de": true,
+      "hmcode_file": "external/HMcode/hmcode.c (invoked via source/fourier.c in CLASS v3)"
+    },
+    "runtime_hmcode_checks": [
+      {
+        "key": "3e_CLASS",
+        "Omega_m0_class": 0.31160799999999994,
+        "Omega_m0_b_cdm_ncdm": 0.31160799999999994,
+        "abs_diff_Omega_m0": 0.0,
+        "pk_ratio_nl_over_lin_k0p5": 3.6828948419589156,
+        "pass": true
+      },
+      {
+        "key": "4a_rI1",
+        "Omega_m0_class": 0.31160800000000005,
+        "Omega_m0_b_cdm_ncdm": 0.31160800000000005,
+        "abs_diff_Omega_m0": 0.0,
+        "pk_ratio_nl_over_lin_k0p5": 3.6895718805897704,
+        "pass": true
+      }
+    ],
+    "max_abs_diff_camb": 3.637978807091713e-12,
+    "max_abs_diff_class": 0.0,
+    "camb_checks": [
+      {
+        "key": "1_CAMB",
+        "label": "(1) Planck 2018 flat LCDM baseline",
+        "chi2_reported": 30578.40129149845,
+        "chi2_recomputed": 30578.401291498452,
+        "diff": 3.637978807091713e-12,
+        "pass": true
+      },
+      {
+        "key": "2_CAMB",
+        "label": "(2) VED k=0 Thin-Seam Pure Elastic",
+        "chi2_reported": 30575.727048095323,
+        "chi2_recomputed": 30575.727048095323,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3a_CAMB",
+        "label": "(3a) VED k=0 Thin-Seam 2B Zener (r_I = 1)",
+        "chi2_reported": 30664.77294784584,
+        "chi2_recomputed": 30664.77294784584,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3b_CAMB",
+        "label": "(3b) VED k=0 Thin-Seam 2B Zener (r_0 = 1)",
+        "chi2_reported": 30686.372188061,
+        "chi2_recomputed": 30686.372188061,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3c_CAMB",
+        "label": "(3c) VED k=1 BBN Thin-Seam 2B Zener (r_I = 1)",
+        "chi2_reported": 30581.7448871892,
+        "chi2_recomputed": 30581.744887189197,
+        "diff": -3.637978807091713e-12,
+        "pass": true
+      },
+      {
+        "key": "3d_CAMB",
+        "label": "(3d) VED k=1 BBN Thin-Seam 2B Zener (r_0 = 1)",
+        "chi2_reported": 30583.525089379385,
+        "chi2_recomputed": 30583.525089379385,
+        "diff": 0.0,
+        "pass": true
+      }
+    ],
+    "class_checks": [
+      {
+        "key": "1_CLASS",
+        "label": "(1_CLASS) Planck 2018 flat LCDM baseline",
+        "chi2_reported": 30579.19585204646,
+        "chi2_recomputed": 30579.19585204646,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "2_CLASS",
+        "label": "(2_CLASS) VED k=0 Thin-Seam Pure Elastic",
+        "chi2_reported": 30575.4795788314,
+        "chi2_recomputed": 30575.4795788314,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "2b_CLASS",
+        "label": "(2b_CLASS) VED BBN Pure Elastic (w=-1, (1-2a)-free)",
+        "chi2_reported": 30576.74778689695,
+        "chi2_recomputed": 30576.74778689695,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3c_CLASS",
+        "label": "(3c_CLASS) VED Drag-Incl BBN 2B Zener (zeta_sat, r_I=1)",
+        "chi2_reported": 30581.567291681873,
+        "chi2_recomputed": 30581.567291681873,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3d_CLASS",
+        "label": "(3d_CLASS) VED Drag-Incl BBN 2B Zener (zeta_sat, r_0=1)",
+        "chi2_reported": 30583.605355104384,
+        "chi2_recomputed": 30583.605355104384,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3e_CLASS",
+        "label": "(3e_CLASS) VED Drag-Incl Bare-Frenkel BBN 2B Zener (r_I=1)",
+        "chi2_reported": 30581.595503889424,
+        "chi2_recomputed": 30581.595503889424,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "3f_CLASS",
+        "label": "(3f_CLASS) VED Drag-Incl Bare-Frenkel BBN 2B Zener (r_0=1)",
+        "chi2_reported": 30583.804475078396,
+        "chi2_recomputed": 30583.804475078396,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4a_rI1",
+        "label": "(4a) VED Pre-Rec p=3 2B Zener (k=1, Om=0.311608, r_I=1)",
+        "chi2_reported": 30678.413474345485,
+        "chi2_recomputed": 30678.413474345485,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4a_r01",
+        "label": "(4a) VED Pre-Rec p=3 2B Zener (k=1, Om=0.311608, r_0=1)",
+        "chi2_reported": 30679.90384079448,
+        "chi2_recomputed": 30679.90384079448,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4b_303_rI1",
+        "label": "(4b) VED Pre-Rec p=3 2B Zener (k=2, Om=0.303, r_I=1)",
+        "chi2_reported": 30689.10143099108,
+        "chi2_recomputed": 30689.10143099108,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4b_303_r01",
+        "label": "(4b) VED Pre-Rec p=3 2B Zener (k=2, Om=0.303, r_0=1)",
+        "chi2_reported": 30692.98656727201,
+        "chi2_recomputed": 30692.98656727201,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4b_299_rI1",
+        "label": "(4b) VED Pre-Rec p=3 2B Zener (k=2, Om=0.299, r_I=1)",
+        "chi2_reported": 30697.881035500224,
+        "chi2_recomputed": 30697.881035500224,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4b_299_r01",
+        "label": "(4b) VED Pre-Rec p=3 2B Zener (k=2, Om=0.299, r_0=1)",
+        "chi2_reported": 30703.38779618265,
+        "chi2_recomputed": 30703.38779618265,
+        "diff": 0.0,
+        "pass": true
+      }
+    ]
+  },
+  "check_b": {
+    "pass": true,
+    "max_rel_diff_TT_30_2000": 0.0014681755159318911,
+    "max_rel_diff_EE_30_2000": 0.002435720358161007,
+    "max_norm_diff_TE_30_2000": 0.0020469971322747884,
+    "max_rel_diff_pp_8_400": 0.0010418017814618394,
+    "sigma8_class_dragoff": 0.7852198514430682,
+    "sigma8_camb": 0.7850934742864821,
+    "S8_class_dragoff": 0.8002648746565446,
+    "S8_camb": 0.8001382639671981,
+    "rdrag_class_dragoff": 148.00761257363706,
+    "rdrag_camb": 148.00181470653237,
+    "chi2_pr4_class_dragoff": 30582.96950892028,
+    "chi2_pr4_camb": 30581.7448871892,
+    "chi2_diff_raw": 1.2246217310785141,
+    "baseline_m1_offset_class_minus_camb": 0.7945605480126687,
+    "delta_pr4_class_dragoff": 3.773656873818254,
+    "delta_pr4_camb": 3.3435956907524087,
+    "chi2_by_like_class_dragoff": {
+      "planck_2018_lowl.TT": 22.20237122899863,
+      "planck_2020_lollipop.lowlE": 32.65007178445069,
+      "planck_2020_hillipop.TTTEEE": 30509.083449103637,
+      "planckpr4lensing.PlanckPR4Lensing": 10.930852372499846
+    },
+    "chi2_by_like_camb": {
+      "planck_2018_lowl.TT": 22.175303998578215,
+      "planck_2020_lollipop.lowlE": 32.67281207191767,
+      "planck_2020_hillipop.TTTEEE": 30507.865449045785,
+      "planckpr4lensing.PlanckPR4Lensing": 10.928557642227977
+    }
+  },
+  "check_d": {
+    "pass": true,
+    "base_commit": "9c8c7f6fa9db61d82859cd381b62ecfd360eb554",
+    "patch_applied_cleanly": true,
+    "isolated_classy_path": "/tmp/class_clean_verify/iso_site/classy/__init__.py",
+    "scores": [
+      {
+        "key": "3e_CLASS",
+        "label": "(3e_CLASS) VED Drag-Incl Bare-Frenkel BBN 2B Zener (r_I=1)",
+        "chi2_reported": 30581.595503889424,
+        "chi2_clean_room": 30581.595503889424,
+        "diff": 0.0,
+        "pass": true
+      },
+      {
+        "key": "4a_rI1",
+        "label": "(4a) VED Pre-Rec p=3 2B Zener (k=1, Om=0.311608, r_I=1)",
+        "chi2_reported": 30678.413474345485,
+        "chi2_clean_room": 30678.413474345485,
+        "diff": 0.0,
+        "pass": true
+      }
+    ],
+    "cleaned_up_tmp": true
+  },
+  "check_c": {
+    "models": {
+      "3e_CLASS": {
+        "ref_chi2": 30581.595503889424,
+        "seeds": {
+          "seed0_plus2sig": {
+            "seed_label": "3e_CLASS:seed0_plus2sig",
+            "chi2_init": 30735.58533793068,
+            "chi2_final": 30579.96953634518,
+            "last_gain": 0.26541710207311553,
+            "n_class_calls": 76,
+            "elapsed_sec": 470.03256702423096,
+            "final_key_params": {
+              "logA": 3.0548914001605194,
+              "n_s": 0.9761313170201604,
+              "tau_reio": 0.06393851538116825,
+              "A_planck": 1.0005609043426418,
+              "Aksz": 1.3134634284448814
+            },
+            "best_params": {
+              "logA": 3.0548914001605194,
+              "n_s": 0.9761313170201604,
+              "tau_reio": 0.06393851538116825,
+              "H0": 66.92287805015344,
+              "omega_b": 0.02237,
+              "omega_cdm": 0.11654485429337055,
+              "A_planck": 1.0005609043426418,
+              "cal100A": 0.9995246615447041,
+              "cal100B": 1.0003026848280905,
+              "cal143B": 0.9964028997407074,
+              "cal217A": 0.9958921961873206,
+              "cal217B": 0.9975680160650744,
+              "Aradio": 67.24633480578584,
+              "Adusty": 6.061297876474905,
+              "AdustT": 1.1008367551921165,
+              "beta_dustT": 1.5135528637535505,
+              "Acib": 0.9358364933901275,
+              "beta_cib": 1.865870990405457,
+              "Atsz": 4.589036390880777,
+              "Aksz": 1.3134634284448814,
+              "xi": 0.6106065437914127,
+              "AdustP": 1.2093039874951619,
+              "beta_dustP": 1.5921623744707198
+            },
+            "delta_vs_ref": -1.6259675442452135
+          },
+          "seed1_minus2sig": {
+            "seed_label": "3e_CLASS:seed1_minus2sig",
+            "chi2_init": 30701.905968835246,
+            "chi2_final": 30580.421133152195,
+            "n_class_calls": 74,
+            "elapsed_sec": 455.5525691509247,
+            "final_key_params": {
+              "logA": 3.0520277030692196,
+              "n_s": 0.9706531450873838,
+              "tau_reio": 0.06266430087709415,
+              "A_planck": 1.00015402744724,
+              "Aksz": 4.202127678352061
+            },
+            "delta_vs_ref": -1.174370737229765
+          },
+          "seed2_mixed2sig": {
+            "seed_label": "3e_CLASS:seed2_mixed2sig",
+            "chi2_init": 33218.71279031084,
+            "chi2_final": 30579.51780584457,
+            "n_class_calls": 80,
+            "elapsed_sec": 461.3394401073456,
+            "final_key_params": {
+              "logA": 3.052959404908969,
+              "n_s": 0.973101933888076,
+              "tau_reio": 0.06275372057242111,
+              "A_planck": 1.0007799458550646,
+              "Aksz": 3.391405055262492
+            },
+            "delta_vs_ref": -2.077698044853605
+          }
+        },
+        "best_chi2_across_seeds": 30579.51780584457,
+        "max_spread": 2.077698044853605,
+        "pass": false
+      },
+      "4a_rI1": {
+        "ref_chi2": 30678.413474345485,
+        "seeds": {
+          "seed0_high_ns_0p985": {
+            "seed_label": "4a_rI1:seed0_high_ns_0p985",
+            "chi2_init": 30753.071673851795,
+            "chi2_final": 30676.113673338266,
+            "n_class_calls": 81,
+            "elapsed_sec": 518.157312631607,
+            "final_key_params": {
+              "logA": 3.0044325614597334,
+              "n_s": 0.9695587126597014,
+              "tau_reio": 0.05717452538556796,
+              "A_planck": 1.0005020492133871,
+              "Aksz": 15.28704981177303
+            },
+            "delta_vs_ref": -2.2998010072187753
+          },
+          "seed1_minus2sig": {
+            "seed_label": "4a_rI1:seed1_minus2sig",
+            "chi2_init": 30692.385768291242,
+            "chi2_final": 30675.234792787363,
+            "n_class_calls": 73,
+            "elapsed_sec": 487.7730588912964,
+            "final_key_params": {
+              "logA": 2.993204029949607,
+              "n_s": 0.9642495956842178,
+              "tau_reio": 0.05094880809197082,
+              "A_planck": 1.0004639213287805,
+              "Aksz": 17.162911036023097
+            },
+            "delta_vs_ref": -3.1786815581217525
+          },
+          "seed2_mixed2sig": {
+            "seed_label": "4a_rI1:seed2_mixed2sig",
+            "chi2_init": 34120.34152048961,
+            "chi2_final": 30673.904660844884,
+            "n_class_calls": 78,
+            "elapsed_sec": 509.1953773498535,
+            "final_key_params": {
+              "logA": 2.997558967327802,
+              "n_s": 0.9665338808033714,
+              "tau_reio": 0.053487026460177736,
+              "A_planck": 1.0006314412332469,
+              "Aksz": 17.349925442818293
+            },
+            "delta_vs_ref": -4.508813500600809
+          }
+        },
+        "best_chi2_across_seeds": 30673.904660844884,
+        "max_spread": 4.508813500600809,
+        "pass": false
+      }
+    },
+    "pass": false,
+    "baseline_1_class_polish": {
+      "seed_label": "1_CLASS:precond_polish",
+      "chi2_init": 30579.19585204646,
+      "chi2_final": 30579.17568224389,
+      "last_gain": 0.0,
+      "n_class_calls": 43,
+      "elapsed_sec": 211.42530584335327,
+      "final_key_params": {
+        "logA": 3.045810813172148,
+        "n_s": 0.9658562316118199,
+        "tau_reio": 0.056666690771719486,
+        "A_planck": 0.9993950659375782,
+        "Aksz": 1.903822180036794
+      }
+    }
+  }
+}

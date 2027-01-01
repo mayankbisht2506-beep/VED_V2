@@ -1,0 +1,1112 @@
+diff --git a/Makefile b/Makefile
+index 58a0396..0f4e944 100644
+--- a/Makefile
++++ b/Makefile
+@@ -46,7 +46,7 @@ endif
+ 
+ ARFLAG ?= rv
+ OPTFLAG ?= -O3
+-OMPFLAG ?= -pthread
++OMPFLAG ?= -fopenmp -pthread
+ CCFLAG  ?= -g -fPIC
+ LDFLAG  ?= -g -fPIC
+ CXXSTD  ?= -std=c++11 -fpermissive -Wno-write-strings
+diff --git a/include/background.h b/include/background.h
+index ab1b19c..8f55ef4 100644
+--- a/include/background.h
++++ b/include/background.h
+@@ -127,6 +127,27 @@ struct background
+   enum varconst_dependence varconst_dep; /**< dependence of the varying fundamental constants as a function of time */
+   double varconst_transition_redshift; /**< redshift of transition between varied fundamental constants and normal fundamental constants in the 'varconst_instant' case*/
+ 
++  /** VED_V2 Pre-Recombination p=3 & Two-Branch Zener parameters */
++  short ved_enable;        /**< enable VED dark sector */
++  double ved_lambda_pol;   /**< amplitude flag for p=3 radiation-seam polarization fluid (0 or 1) */
++  double ved_r0;           /**< Two-Branch Zener relaxation ratio r0 */
++  short ved_eta_enable;    /**< enable quadratic drag on CDM and baryons */
++  double ved_zc;           /**< radiation-seam saturation redshift z_c */
++  double ved_z_trans;      /**< percolation transition redshift z_trans */
++  double ved_dz;           /**< percolation transition width dz */
++  double ved_chi_early;    /**< early radiation-seam susceptibility chi_early */
++  double ved_zeta_sat;     /**< saturated Zener enthalpy fraction zeta_sat */
++  double ved_p_c;          /**< critical percolation threshold p_c */
++
++  /** VED_V2 cached background normalization and I(z) quadrature table */
++  double ved_rho_r_zc;     /**< total radiation density at z = ved_zc in CLASS units [Mpc^-2] */
++  double ved_rho_DE0;      /**< rho_bg(a=1) = Omega0_lambda * H0^2 - rho_pol(a=1) */
++  double ved_rho_DE_inf;   /**< rho_DE0 / (1 + ved_r0) */
++  double ved_A_eta;        /**< sqrt(p_c) + sqrt(p_c - zeta_sat) */
++  int ved_I_size;          /**< number of intervals in pre-tabulated I(z) grid */
++  double ved_I_zmax;       /**< upper z bound of I(z) table */
++  double * ved_I_table;    /**< pre-tabulated I(z) = int_0^z S(z')/(1+z') dz' */
++
+   //@}
+ 
+ 
+@@ -196,6 +217,11 @@ struct background
+ 
+   int index_bg_Omega_r;       /**< relativistic density fraction (\f$ \Omega_{\gamma} + \Omega_{\nu r} \f$) */
+ 
++  int index_bg_ved_rho_bg;        /**< VED luminal backbone density */
++  int index_bg_ved_rho_pol;       /**< VED p=3 polarization fluid density */
++  int index_bg_ved_W_pol;         /**< VED p=3 polarization fluid enthalpy rho_pol + p_pol */
++  int index_bg_ved_ddelta_nu;     /**< d(delta_nu)/d(ln a) for exact massive-nu contribution to dlnW_pol/dlna */
++
+   /* end of vector in normal format, now quantities in long format */
+ 
+   int index_bg_rho_crit;      /**< critical density */
+@@ -301,6 +327,8 @@ struct background
+   short has_idr;       /**< presence of interacting dark radiation? */
+   short has_curvature; /**< presence of global spatial curvature? */
+   short has_varconst;  /**< presence of varying fundamental constants? */
++  short has_ved_pol;   /**< presence of VED p=3 radiation-seam polarization fluid? */
++  short has_ved_bg;    /**< presence of dynamical VED Zener backbone / quadratic drag? */
+ 
+   //@}
+ 
+@@ -582,6 +610,40 @@ extern "C" {
+                double phi_prime
+                );
+ 
++  /** VED_V2 Pre-Recombination p=3 & Two-Branch Zener helpers **/
++  int background_ved_init(
++                          struct background *pba
++                          );
++
++  double background_ved_S(
++                          struct background *pba,
++                          double z
++                          );
++
++  double background_ved_one_minus_S(
++                                    struct background *pba,
++                                    double z
++                                    );
++
++  double background_ved_I(
++                          struct background *pba,
++                          double z
++                          );
++
++  int background_ved_eval(
++                          struct background *pba,
++                          double a,
++                          double *pvecback,
++                          double *S_out,
++                          double *one_minus_S_out,
++                          double *rho_rel_out,
++                          double *rho_bg_out,
++                          double *W_bg_out,
++                          double *rho_pol_out,
++                          double *W_pol_out,
++                          double *dlnW_pol_dlna_out
++                          );
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/include/perturbations.h b/include/perturbations.h
+index ae86f9f..1c0452a 100644
+--- a/include/perturbations.h
++++ b/include/perturbations.h
+@@ -555,6 +555,10 @@ struct perturbations_vector
+   int index_pt_Gamma_fld;  /**< unique dark energy dynamical variable in PPF case */
+   int index_pt_phi_scf;  /**< scalar field density */
+   int index_pt_phi_prime_scf;  /**< scalar field velocity */
++  int index_pt_Delta_pol;  /**< VED p=3 polarization comoving density perturbation */
++  int index_pt_q_pol;      /**< VED p=3 polarization momentum flux W_pol * theta_pol */
++  int index_pt_Delta_tilde;/**< VED S-rescaled luminal backbone comoving density Delta_bg / S */
++  int index_pt_q_tilde;    /**< VED S-rescaled luminal backbone momentum flux q_bg / S */
+ 
+   /* Boltzmann hierarchy for ultra-relativistic species. For scalar
+      modes the code uses (delta_ur, theta_ur, shear_ur), connected to
+diff --git a/python/classy/cclassy_auto.pxd b/python/classy/cclassy_auto.pxd
+index b476324..209039c 100644
+--- a/python/classy/cclassy_auto.pxd
++++ b/python/classy/cclassy_auto.pxd
+@@ -377,6 +377,23 @@ cdef extern from 'class.h':
+         double varconst_me
+         int varconst_dep
+         double varconst_transition_redshift
++        short ved_enable
++        double ved_lambda_pol
++        double ved_r0
++        short ved_eta_enable
++        double ved_zc
++        double ved_z_trans
++        double ved_dz
++        double ved_chi_early
++        double ved_zeta_sat
++        double ved_p_c
++        double ved_rho_r_zc
++        double ved_rho_DE0
++        double ved_rho_DE_inf
++        double ved_A_eta
++        int ved_I_size
++        double ved_I_zmax
++        double * ved_I_table
+         double age
+         double conformal_age
+         double K
+@@ -421,6 +438,10 @@ cdef extern from 'class.h':
+         int index_bg_p_tot
+         int index_bg_p_tot_prime
+         int index_bg_Omega_r
++        int index_bg_ved_rho_bg
++        int index_bg_ved_rho_pol
++        int index_bg_ved_W_pol
++        int index_bg_ved_ddelta_nu
+         int index_bg_rho_crit
+         int index_bg_Omega_m
+         int index_bg_conf_distance
+@@ -467,6 +488,8 @@ cdef extern from 'class.h':
+         short has_idr
+         short has_curvature
+         short has_varconst
++        short has_ved_pol
++        short has_ved_bg
+         int * ncdm_quadrature_strategy
+         double ** q_ncdm_bg
+         double ** w_ncdm_bg
+diff --git a/python/classy/classy_auto.pyx b/python/classy/classy_auto.pyx
+index dc1602e..a1d5e74 100644
+--- a/python/classy/classy_auto.pyx
++++ b/python/classy/classy_auto.pyx
+@@ -747,6 +747,54 @@ cdef class Ba:
+     def varconst_transition_redshift(self):
+         return self._internal_struct.varconst_transition_redshift
+     @property
++    def ved_enable(self):
++        return self._internal_struct.ved_enable
++    @property
++    def ved_lambda_pol(self):
++        return self._internal_struct.ved_lambda_pol
++    @property
++    def ved_r0(self):
++        return self._internal_struct.ved_r0
++    @property
++    def ved_eta_enable(self):
++        return self._internal_struct.ved_eta_enable
++    @property
++    def ved_zc(self):
++        return self._internal_struct.ved_zc
++    @property
++    def ved_z_trans(self):
++        return self._internal_struct.ved_z_trans
++    @property
++    def ved_dz(self):
++        return self._internal_struct.ved_dz
++    @property
++    def ved_chi_early(self):
++        return self._internal_struct.ved_chi_early
++    @property
++    def ved_zeta_sat(self):
++        return self._internal_struct.ved_zeta_sat
++    @property
++    def ved_p_c(self):
++        return self._internal_struct.ved_p_c
++    @property
++    def ved_rho_r_zc(self):
++        return self._internal_struct.ved_rho_r_zc
++    @property
++    def ved_rho_DE0(self):
++        return self._internal_struct.ved_rho_DE0
++    @property
++    def ved_rho_DE_inf(self):
++        return self._internal_struct.ved_rho_DE_inf
++    @property
++    def ved_A_eta(self):
++        return self._internal_struct.ved_A_eta
++    @property
++    def ved_I_size(self):
++        return self._internal_struct.ved_I_size
++    @property
++    def ved_I_zmax(self):
++        return self._internal_struct.ved_I_zmax
++    @property
+     def age(self):
+         return self._internal_struct.age
+     @property
+@@ -879,6 +927,18 @@ cdef class Ba:
+     def index_bg_Omega_r(self):
+         return self._internal_struct.index_bg_Omega_r
+     @property
++    def index_bg_ved_rho_bg(self):
++        return self._internal_struct.index_bg_ved_rho_bg
++    @property
++    def index_bg_ved_rho_pol(self):
++        return self._internal_struct.index_bg_ved_rho_pol
++    @property
++    def index_bg_ved_W_pol(self):
++        return self._internal_struct.index_bg_ved_W_pol
++    @property
++    def index_bg_ved_ddelta_nu(self):
++        return self._internal_struct.index_bg_ved_ddelta_nu
++    @property
+     def index_bg_rho_crit(self):
+         return self._internal_struct.index_bg_rho_crit
+     @property
+@@ -996,6 +1056,12 @@ cdef class Ba:
+     def has_varconst(self):
+         return self._internal_struct.has_varconst
+     @property
++    def has_ved_pol(self):
++        return self._internal_struct.has_ved_pol
++    @property
++    def has_ved_bg(self):
++        return self._internal_struct.has_ved_bg
++    @property
+     def shooting_failed(self):
+         return self._internal_struct.shooting_failed
+     @property
+diff --git a/setup.py b/setup.py
+index bd46146..91032d9 100644
+--- a/setup.py
++++ b/setup.py
+@@ -144,7 +144,8 @@ elif WRAPPER == "new":
+                            libraries=liblist,
+                            library_dirs=library_dirs,
+                            language="c++",
+-                           extra_compile_args=["-std=c++11"],
++                           extra_compile_args=["-std=c++11", "-fopenmp"],
++                           extra_link_args=["-fopenmp"],
+                            depends=["libclass.a","python/classy/cclassy_auto.pxd"]
+                            )
+ else:
+diff --git a/source/background.c b/source/background.c
+index d4e99d1..88a2be4 100644
+--- a/source/background.c
++++ b/source/background.c
+@@ -554,6 +554,25 @@ int background_functions(
+     rho_tot += pvecback[pba->index_bg_rho_lambda];
+     p_tot -= pvecback[pba->index_bg_rho_lambda];
+   }
++  else if (pba->ved_enable == _TRUE_) {
++    double z_ved = 1.0 / a - 1.0;
++    double S_ved = background_ved_S(pba, z_ved);
++    double one_minus_S_ved = background_ved_one_minus_S(pba, z_ved);
++    double rho_bg_ved = pba->ved_rho_DE_inf;
++    double W_bg_ved = 0.0;
++    if (pba->ved_r0 > 0.0) {
++      double Iz = background_ved_I(pba, z_ved);
++      double rho_rel_ved = pba->ved_rho_DE_inf * pba->ved_r0 * exp(3.0 * pba->ved_zeta_sat * Iz);
++      rho_bg_ved = pba->ved_rho_DE_inf + rho_rel_ved;
++      W_bg_ved = pba->ved_zeta_sat * S_ved * rho_rel_ved;
++    }
++    pvecback[pba->index_bg_ved_rho_bg] = rho_bg_ved;
++    rho_tot += rho_bg_ved;
++    p_tot += (-rho_bg_ved + W_bg_ved);
++    if (W_bg_ved != 0.0) {
++      dp_dloga += W_bg_ved * (3.0 + ((1.0 + z_ved) / pba->ved_dz) * one_minus_S_ved - 3.0 * pba->ved_zeta_sat * S_ved);
++    }
++  }
+ 
+   /* fluid with w(a) and constant cs2 */
+   if (pba->has_fld == _TRUE_) {
+@@ -596,6 +615,75 @@ int background_functions(
+     rho_r += pvecback[pba->index_bg_rho_idr];
+   }
+ 
++  /* VED_V2 p=3 radiation-seam polarization fluid */
++  if (pba->has_ved_pol == _TRUE_) {
++    double rho_pol_ved, W_pol_ved, dlnW_pol_dlna_ved;
++    double ddelta_nu = 0.0;
++
++    if (pba->has_ncdm == _TRUE_) {
++      /* Compute smooth d(delta_nu)/d(ln a) for massive neutrinos */
++      double h_step = 1.0e-4;
++      double a_pts[3], dnu_pts[3];
++      int n_pts, ip;
++      if (a > 0.999) {
++        /* 2nd-order backward difference to keep z >= 0 */
++        a_pts[0] = a;
++        a_pts[1] = a * exp(-h_step);
++        a_pts[2] = a * exp(-2.0 * h_step);
++        n_pts = 3;
++      }
++      else {
++        a_pts[0] = a * exp(-h_step);
++        a_pts[1] = a * exp(h_step);
++        n_pts = 2;
++      }
++      for (ip = 0; ip < n_pts; ip++) {
++        double ap = a_pts[ip];
++        double zp = 1.0 / ap - 1.0;
++        double rm_p = pba->Omega0_b * pba->H0 * pba->H0 / (ap * ap * ap);
++        double rr_p = pba->Omega0_g * pba->H0 * pba->H0 / (ap * ap * ap * ap);
++        double spmp = 0.0;
++        if (pba->has_cdm == _TRUE_) rm_p += pba->Omega0_cdm * pba->H0 * pba->H0 / (ap * ap * ap);
++        if (pba->has_ur == _TRUE_) rr_p += pba->Omega0_ur * pba->H0 * pba->H0 / (ap * ap * ap * ap);
++        for (n_ncdm = 0; n_ncdm < pba->N_ncdm; n_ncdm++) {
++          double rn_p, pn_p, ppn_p;
++          class_call(background_ncdm_momenta(pba->q_ncdm_bg[n_ncdm],
++                                             pba->w_ncdm_bg[n_ncdm],
++                                             pba->q_size_ncdm_bg[n_ncdm],
++                                             pba->M_ncdm[n_ncdm],
++                                             pba->factor_ncdm[n_ncdm],
++                                             zp, NULL, &rn_p, &pn_p, NULL, &ppn_p),
++                     pba->error_message,
++                     pba->error_message);
++          rm_p += (rn_p - 3.0 * pn_p);
++          rr_p += 3.0 * pn_p;
++          spmp += (pn_p - ppn_p);
++        }
++        dnu_pts[ip] = (spmp > 0.0 && rr_p > 0.0 && rm_p > 0.0)
++          ? (3.0 * spmp * (1.0 / rr_p + 1.0 / rm_p)) : 0.0;
++      }
++      if (n_pts == 3) {
++        ddelta_nu = (3.0 * dnu_pts[0] - 4.0 * dnu_pts[1] + dnu_pts[2]) / (2.0 * h_step);
++      }
++      else {
++        ddelta_nu = (dnu_pts[1] - dnu_pts[0]) / (2.0 * h_step);
++      }
++    }
++    pvecback[pba->index_bg_ved_ddelta_nu] = ddelta_nu;
++
++    class_call(background_ved_eval(pba, a, pvecback,
++                                   NULL, NULL, NULL, NULL, NULL,
++                                   &rho_pol_ved, &W_pol_ved, &dlnW_pol_dlna_ved),
++               pba->error_message,
++               pba->error_message);
++
++    pvecback[pba->index_bg_ved_rho_pol] = rho_pol_ved;
++    pvecback[pba->index_bg_ved_W_pol] = W_pol_ved;
++    rho_tot += rho_pol_ved;
++    p_tot += (-rho_pol_ved + W_pol_ved);
++    dp_dloga += W_pol_ved * (3.0 + dlnW_pol_dlna_ved);
++  }
++
+   /** - compute expansion rate H from Friedmann equation: this is the
+       only place where the Friedmann equation is assumed. Remember
+       that densities are all expressed in units of \f$ [3c^2/8\pi G] \f$, ie
+@@ -886,6 +974,10 @@ int background_output_titles(
+   class_store_columntitle(titles,"rel. alpha",pba->has_varconst);
+   class_store_columntitle(titles,"rel. m_e",pba->has_varconst);
+ 
++  class_store_columntitle(titles,"(.)rho_ved_bg",pba->ved_enable);
++  class_store_columntitle(titles,"(.)rho_ved_pol",pba->has_ved_pol);
++  class_store_columntitle(titles,"(.)W_ved_pol",pba->has_ved_pol);
++
+   return _SUCCESS_;
+ }
+ 
+@@ -959,6 +1051,10 @@ int background_output_data(
+ 
+     class_store_double(dataptr,pvecback[pba->index_bg_varc_alpha],pba->has_varconst,storeidx);
+     class_store_double(dataptr,pvecback[pba->index_bg_varc_me],pba->has_varconst,storeidx);
++
++    class_store_double(dataptr,pvecback[pba->index_bg_ved_rho_bg],pba->ved_enable,storeidx);
++    class_store_double(dataptr,pvecback[pba->index_bg_ved_rho_pol],pba->has_ved_pol,storeidx);
++    class_store_double(dataptr,pvecback[pba->index_bg_ved_W_pol],pba->has_ved_pol,storeidx);
+   }
+ 
+   return _SUCCESS_;
+@@ -1016,6 +1112,14 @@ int background_init(
+   pba->d2z_dtau2_table = NULL;
+   pba->background_table = NULL;
+   pba->d2background_dloga2_table = NULL;
++  pba->ved_I_table = NULL;
++
++  if (pba->ved_enable == _TRUE_) {
++    class_call_except(background_ved_init(pba),
++                      pba->error_message,
++                      pba->error_message,
++                      background_free_noinput(pba));
++  }
+ 
+   class_call_except(background_solve(ppr,pba),
+                     pba->error_message,
+@@ -1084,6 +1188,10 @@ int background_free_noinput(
+   free(pba->d2z_dtau2_table);
+   free(pba->background_table);
+   free(pba->d2background_dloga2_table);
++  if (pba->ved_I_table != NULL) {
++    free(pba->ved_I_table);
++    pba->ved_I_table = NULL;
++  }
+ 
+   return _SUCCESS_;
+ }
+@@ -1177,6 +1285,8 @@ int background_indices(
+   pba->has_idr = _FALSE_;
+   pba->has_curvature = _FALSE_;
+   pba->has_varconst  = _FALSE_;
++  pba->has_ved_pol   = _FALSE_;
++  pba->has_ved_bg    = _FALSE_;
+ 
+   if (pba->Omega0_cdm != 0.)
+     pba->has_cdm = _TRUE_;
+@@ -1199,6 +1309,14 @@ int background_indices(
+   if (pba->Omega0_lambda != 0.)
+     pba->has_lambda = _TRUE_;
+ 
++  if (pba->ved_enable == _TRUE_) {
++    pba->has_lambda = _FALSE_;
++    if (pba->ved_lambda_pol != 0.)
++      pba->has_ved_pol = _TRUE_;
++    if ((pba->ved_r0 > 0.) || (pba->ved_eta_enable == _TRUE_))
++      pba->has_ved_bg = _TRUE_;
++  }
++
+   if (pba->Omega0_fld != 0.)
+     pba->has_fld = _TRUE_;
+ 
+@@ -1288,10 +1406,11 @@ int background_indices(
+   /* - index interacting for dark radiation */
+   class_define_index(pba->index_bg_rho_idr,pba->has_idr,index_bg,1);
+ 
+-  /* - put here additional ingredients that you want to appear in the
+-     normal vector */
+-  /*    */
+-  /*    */
++  /* - VED_V2 normal-format background quantities */
++  class_define_index(pba->index_bg_ved_rho_bg,pba->ved_enable,index_bg,1);
++  class_define_index(pba->index_bg_ved_rho_pol,pba->has_ved_pol,index_bg,1);
++  class_define_index(pba->index_bg_ved_W_pol,pba->has_ved_pol,index_bg,1);
++  class_define_index(pba->index_bg_ved_ddelta_nu,pba->has_ved_pol,index_bg,1);
+ 
+   /* - end of indices in the normal vector of background values */
+   pba->bg_size_normal = index_bg;
+@@ -3063,3 +3182,253 @@ double ddV_scf(
+                double phi) {
+   return ddV_e_scf(pba,phi)*V_p_scf(pba,phi) + 2*dV_e_scf(pba,phi)*dV_p_scf(pba,phi) + V_e_scf(pba,phi)*ddV_p_scf(pba,phi);
+ }
++
++/**
++ * VED_V2 overflow-safe percolation sigmoid S(z) and 1 - S(z)
++ */
++double background_ved_S(struct background *pba, double z) {
++  double u = (z - pba->ved_z_trans) / pba->ved_dz;
++  if (u > 500.0) return 0.0;
++  if (u < -500.0) return 1.0;
++  return 1.0 / (1.0 + exp(u));
++}
++
++double background_ved_one_minus_S(struct background *pba, double z) {
++  double u = (z - pba->ved_z_trans) / pba->ved_dz;
++  if (u > 500.0) return 1.0;
++  if (u < -500.0) return 0.0;
++  return 1.0 / (1.0 + exp(-u));
++}
++
++/**
++ * VED_V2 pre-tabulated I(z) = int_0^z S(z')/(1+z') dz' via exact cubic Hermite interpolation
++ */
++double background_ved_I(struct background *pba, double z) {
++  double h, pos, t, t2, t3, I0, I1, d0, d1, z0, z1;
++  int idx;
++
++  if (z <= 0.0 || pba->ved_I_table == NULL || pba->ved_I_size <= 0 || pba->ved_I_zmax <= 0.0) {
++    return 0.0;
++  }
++  if (z >= pba->ved_I_zmax) {
++    return pba->ved_I_table[pba->ved_I_size];
++  }
++  h = pba->ved_I_zmax / (double)pba->ved_I_size;
++  pos = z / h;
++  idx = (int)pos;
++  if (idx >= pba->ved_I_size) {
++    return pba->ved_I_table[pba->ved_I_size];
++  }
++  t = pos - (double)idx;
++  t2 = t * t;
++  t3 = t2 * t;
++  z0 = idx * h;
++  z1 = (idx + 1) * h;
++  I0 = pba->ved_I_table[idx];
++  I1 = pba->ved_I_table[idx + 1];
++  d0 = h * background_ved_S(pba, z0) / (1.0 + z0);
++  d1 = h * background_ved_S(pba, z1) / (1.0 + z1);
++  return (2.0 * t3 - 3.0 * t2 + 1.0) * I0
++       + (t3 - 2.0 * t2 + t) * d0
++       + (-2.0 * t3 + 3.0 * t2) * I1
++       + (t3 - t2) * d1;
++}
++
++/**
++ * Initialize VED_V2 background constants, I(z) quadrature table, and exact flat closure
++ */
++int background_ved_init(struct background *pba) {
++  /* 8-point Gauss-Legendre nodes and weights on [-1, 1] */
++  static const double gl_x[8] = {
++    -0.96028985649753623168, -0.79666647741362673959,
++    -0.52553240991632898582, -0.18343464249564980494,
++     0.18343464249564980494,  0.52553240991632898582,
++     0.79666647741362673959,  0.96028985649753623168
++  };
++  static const double gl_w[8] = {
++     0.10122853629037625915,  0.22238103445337447054,
++     0.31370664587788728734,  0.36268378337836198297,
++     0.36268378337836198297,  0.31370664587788728734,
++     0.22238103445337447054,  0.10122853629037625915
++  };
++
++  int i, q, n_ncdm;
++  double h, z0, z1, zm, zh, sum_i;
++  double H02 = pba->H0 * pba->H0;
++  double a_zc = 1.0 / (1.0 + pba->ved_zc);
++  double rho_r_zc, rho_m0, rho_r0, rho_mr0, f_rad0, x0, rho_pol_0;
++
++  pba->ved_I_size = 8192;
++  pba->ved_I_zmax = pba->ved_z_trans + 45.0 * pba->ved_dz;
++  if (pba->ved_I_zmax < 1.0) pba->ved_I_zmax = 1.0;
++
++  class_alloc(pba->ved_I_table, (pba->ved_I_size + 1) * sizeof(double), pba->error_message);
++  pba->ved_I_table[0] = 0.0;
++  h = pba->ved_I_zmax / (double)pba->ved_I_size;
++  for (i = 0; i < pba->ved_I_size; i++) {
++    z0 = i * h;
++    z1 = (i + 1) * h;
++    zm = 0.5 * (z0 + z1);
++    zh = 0.5 * (z1 - z0);
++    sum_i = 0.0;
++    for (q = 0; q < 8; q++) {
++      double zq = zm + zh * gl_x[q];
++      sum_i += gl_w[q] * background_ved_S(pba, zq) / (1.0 + zq);
++    }
++    pba->ved_I_table[i + 1] = pba->ved_I_table[i] + zh * sum_i;
++  }
++
++  /* Compute total radiation density at z = ved_zc in CLASS units [Mpc^-2] */
++  rho_r_zc = pba->Omega0_g * H02 / (a_zc * a_zc * a_zc * a_zc);
++  if (pba->has_ur == _TRUE_) {
++    rho_r_zc += pba->Omega0_ur * H02 / (a_zc * a_zc * a_zc * a_zc);
++  }
++  if (pba->has_ncdm == _TRUE_) {
++    for (n_ncdm = 0; n_ncdm < pba->N_ncdm; n_ncdm++) {
++      double rn, pn;
++      class_call(background_ncdm_momenta(pba->q_ncdm_bg[n_ncdm],
++                                         pba->w_ncdm_bg[n_ncdm],
++                                         pba->q_size_ncdm_bg[n_ncdm],
++                                         pba->M_ncdm[n_ncdm],
++                                         pba->factor_ncdm[n_ncdm],
++                                         pba->ved_zc,
++                                         NULL, &rn, &pn, NULL, NULL),
++                 pba->error_message,
++                 pba->error_message);
++      rho_r_zc += 3.0 * pn;
++    }
++  }
++  pba->ved_rho_r_zc = rho_r_zc;
++
++  /* Compute rho_pol(a = 1) for exact flat Friedmann closure H(a=1) = H0 */
++  rho_pol_0 = 0.0;
++  if (pba->has_ved_pol == _TRUE_) {
++    rho_m0 = pba->Omega0_b * H02;
++    rho_r0 = pba->Omega0_g * H02;
++    if (pba->has_cdm == _TRUE_) rho_m0 += pba->Omega0_cdm * H02;
++    if (pba->has_ur == _TRUE_)  rho_r0 += pba->Omega0_ur * H02;
++    if (pba->has_ncdm == _TRUE_) {
++      for (n_ncdm = 0; n_ncdm < pba->N_ncdm; n_ncdm++) {
++        double rn, pn;
++        class_call(background_ncdm_momenta(pba->q_ncdm_bg[n_ncdm],
++                                           pba->w_ncdm_bg[n_ncdm],
++                                           pba->q_size_ncdm_bg[n_ncdm],
++                                           pba->M_ncdm[n_ncdm],
++                                           pba->factor_ncdm[n_ncdm],
++                                           0.0,
++                                           NULL, &rn, &pn, NULL, NULL),
++                   pba->error_message,
++                   pba->error_message);
++        rho_m0 += (rn - 3.0 * pn);
++        rho_r0 += 3.0 * pn;
++      }
++    }
++    rho_mr0 = rho_m0 + rho_r0;
++    f_rad0 = rho_r0 / rho_mr0;
++    x0 = rho_mr0 / pba->ved_rho_r_zc;
++    rho_pol_0 = pba->ved_lambda_pol * pba->ved_chi_early * (f_rad0 * f_rad0 * f_rad0)
++              * background_ved_one_minus_S(pba, 0.0) * (rho_mr0 / hypot(1.0, x0));
++  }
++
++  pba->ved_rho_DE0 = pba->Omega0_lambda * H02 - rho_pol_0;
++  pba->ved_rho_DE_inf = pba->ved_rho_DE0 / (1.0 + pba->ved_r0);
++  pba->ved_A_eta = sqrt(pba->ved_p_c) + sqrt(pba->ved_p_c - pba->ved_zeta_sat);
++
++  return _SUCCESS_;
++}
++
++/**
++ * Evaluate exact, overflow-safe, cancellation-free VED background quantities at scale factor a
++ */
++int background_ved_eval(struct background *pba,
++                        double a,
++                        double *pvecback,
++                        double *S_out,
++                        double *one_minus_S_out,
++                        double *rho_rel_out,
++                        double *rho_bg_out,
++                        double *W_bg_out,
++                        double *rho_pol_out,
++                        double *W_pol_out,
++                        double *dlnW_pol_dlna_out) {
++  double z = 1.0 / a - 1.0;
++  double S = background_ved_S(pba, z);
++  double one_minus_S = background_ved_one_minus_S(pba, z);
++  double Iz = 0.0;
++  double rho_rel = 0.0;
++  double rho_bg = pba->ved_rho_DE_inf;
++  double W_bg = 0.0;
++  double rho_pol = 0.0;
++  double W_pol = 0.0;
++  double dlnW_pol_dlna = 0.0;
++
++  if (pba->ved_r0 > 0.0) {
++    Iz = background_ved_I(pba, z);
++    rho_rel = pba->ved_rho_DE_inf * pba->ved_r0 * exp(3.0 * pba->ved_zeta_sat * Iz);
++    rho_bg = pba->ved_rho_DE_inf + rho_rel;
++    W_bg = pba->ved_zeta_sat * S * rho_rel;
++  }
++
++  if (pba->has_ved_pol == _TRUE_) {
++    double rho_m_act = pvecback[pba->index_bg_rho_b];
++    double rho_r_act = pvecback[pba->index_bg_rho_g];
++    double sum_p_minus_pp = 0.0;
++    double rho_mr_tot, f_rad, one_minus_f_rad, x, inv_1px2, x2_over_1px2;
++    double delta_nu, alpha_diff, T1, T2, T3, D_pol;
++    double df_rad, dT1, ddelta_nu, dT2, dT3;
++
++    if (pba->has_cdm == _TRUE_) rho_m_act += pvecback[pba->index_bg_rho_cdm];
++    if (pba->has_ur == _TRUE_)  rho_r_act += pvecback[pba->index_bg_rho_ur];
++    if (pba->has_ncdm == _TRUE_) {
++      int n;
++      for (n = 0; n < pba->N_ncdm; n++) {
++        double rn = pvecback[pba->index_bg_rho_ncdm1 + n];
++        double pn = pvecback[pba->index_bg_p_ncdm1 + n];
++        double ppn = pvecback[pba->index_bg_pseudo_p_ncdm1 + n];
++        rho_m_act += (rn - 3.0 * pn);
++        rho_r_act += 3.0 * pn;
++        sum_p_minus_pp += (pn - ppn);
++      }
++    }
++
++    rho_mr_tot = rho_m_act + rho_r_act;
++    f_rad = rho_r_act / rho_mr_tot;
++    one_minus_f_rad = rho_m_act / rho_mr_tot;
++    x = rho_mr_tot / pba->ved_rho_r_zc;
++
++    rho_pol = pba->ved_lambda_pol * pba->ved_chi_early * (f_rad * f_rad * f_rad)
++            * one_minus_S * (rho_mr_tot / hypot(1.0, x));
++
++    inv_1px2 = (x > 1.0e150) ? 0.0 : (1.0 / (1.0 + x * x));
++    x2_over_1px2 = (x > 1.0e150) ? 1.0 : ((x * x) / (1.0 + x * x));
++
++    delta_nu = (sum_p_minus_pp > 0.0 && rho_r_act > 0.0 && rho_m_act > 0.0)
++             ? (3.0 * sum_p_minus_pp * (1.0 / rho_r_act + 1.0 / rho_m_act)) : 0.0;
++    alpha_diff = 1.0 + delta_nu;
++
++    T1 = (3.0 + f_rad) * inv_1px2;
++    T2 = 3.0 * one_minus_f_rad * alpha_diff;
++    T3 = ((1.0 + z) / pba->ved_dz) * S;
++    D_pol = T1 + T2 + T3;
++    W_pol = (1.0 / 3.0) * rho_pol * D_pol;
++
++    df_rad = -f_rad * one_minus_f_rad * alpha_diff;
++    dT1 = df_rad * inv_1px2 + 2.0 * T1 * (3.0 + f_rad) * x2_over_1px2;
++    ddelta_nu = pvecback[pba->index_bg_ved_ddelta_nu];
++    dT2 = 3.0 * f_rad * one_minus_f_rad * alpha_diff * alpha_diff
++        + 3.0 * one_minus_f_rad * ddelta_nu;
++    dT3 = T3 * (((1.0 + z) / pba->ved_dz) * one_minus_S - 1.0);
++    dlnW_pol_dlna = (D_pol > 0.0) ? (-D_pol + (dT1 + dT2 + dT3) / D_pol) : 0.0;
++  }
++
++  if (S_out != NULL) *S_out = S;
++  if (one_minus_S_out != NULL) *one_minus_S_out = one_minus_S;
++  if (rho_rel_out != NULL) *rho_rel_out = rho_rel;
++  if (rho_bg_out != NULL) *rho_bg_out = rho_bg;
++  if (W_bg_out != NULL) *W_bg_out = W_bg;
++  if (rho_pol_out != NULL) *rho_pol_out = rho_pol;
++  if (W_pol_out != NULL) *W_pol_out = W_pol;
++  if (dlnW_pol_dlna_out != NULL) *dlnW_pol_dlna_out = dlnW_pol_dlna;
++
++  return _SUCCESS_;
++}
+diff --git a/source/input.c b/source/input.c
+index 5a44148..63d146c 100644
+--- a/source/input.c
++++ b/source/input.c
+@@ -3379,6 +3379,69 @@ int input_read_parameters_species(struct file_content * pfc,
+ 
+   /* ** END OF BUDGET EQUATION ** */
+ 
++  /** 8.ved) VED_V2 Pre-Recombination p=3 & Two-Branch Zener parameters */
++  {
++    char ved_str[_ARGUMENT_LENGTH_MAX_];
++    int ved_flag = _FALSE_;
++    class_call(parser_read_string(pfc,"ved_enable",&ved_str,&ved_flag,errmsg),
++               errmsg,
++               errmsg);
++    if (ved_flag == _TRUE_) {
++      if (string_begins_with(ved_str,'y') || string_begins_with(ved_str,'Y') ||
++          string_begins_with(ved_str,'t') || string_begins_with(ved_str,'T') ||
++          string_begins_with(ved_str,'1')) {
++        pba->ved_enable = _TRUE_;
++      }
++      else if (string_begins_with(ved_str,'n') || string_begins_with(ved_str,'N') ||
++               string_begins_with(ved_str,'f') || string_begins_with(ved_str,'F') ||
++               string_begins_with(ved_str,'0')) {
++        pba->ved_enable = _FALSE_;
++      }
++      else {
++        class_stop(errmsg,"incomprehensible input '%s' for the field 'ved_enable'",ved_str);
++      }
++    }
++
++    ved_flag = _FALSE_;
++    class_call(parser_read_string(pfc,"ved_eta_enable",&ved_str,&ved_flag,errmsg),
++               errmsg,
++               errmsg);
++    if (ved_flag == _TRUE_) {
++      if (string_begins_with(ved_str,'y') || string_begins_with(ved_str,'Y') ||
++          string_begins_with(ved_str,'t') || string_begins_with(ved_str,'T') ||
++          string_begins_with(ved_str,'1')) {
++        pba->ved_eta_enable = _TRUE_;
++      }
++      else if (string_begins_with(ved_str,'n') || string_begins_with(ved_str,'N') ||
++               string_begins_with(ved_str,'f') || string_begins_with(ved_str,'F') ||
++               string_begins_with(ved_str,'0')) {
++        pba->ved_eta_enable = _FALSE_;
++      }
++      else {
++        class_stop(errmsg,"incomprehensible input '%s' for the field 'ved_eta_enable'",ved_str);
++      }
++    }
++
++    class_read_double("ved_lambda_pol",pba->ved_lambda_pol);
++    class_read_double("ved_r0",pba->ved_r0);
++    class_read_double("ved_zc",pba->ved_zc);
++    class_read_double("ved_z_trans",pba->ved_z_trans);
++    class_read_double("ved_dz",pba->ved_dz);
++    class_read_double("ved_chi_early",pba->ved_chi_early);
++    class_read_double("ved_zeta_sat",pba->ved_zeta_sat);
++    class_read_double("ved_p_c",pba->ved_p_c);
++
++    if (pba->ved_enable == _TRUE_) {
++      class_test(pba->ved_r0 < 0.,errmsg,"ved_r0 = %g must be >= 0",pba->ved_r0);
++      class_test(pba->ved_dz <= 0.,errmsg,"ved_dz = %g must be > 0",pba->ved_dz);
++      class_test(pba->ved_zc <= 0.,errmsg,"ved_zc = %g must be > 0",pba->ved_zc);
++      class_test(pba->ved_p_c < pba->ved_zeta_sat,errmsg,"ved_p_c = %g must be >= ved_zeta_sat = %g",pba->ved_p_c,pba->ved_zeta_sat);
++      class_test((ppt->has_perturbations == _TRUE_) && (ppt->gauge != newtonian) && ((pba->ved_lambda_pol != 0.) || (pba->ved_r0 > 0.) || (pba->ved_eta_enable == _TRUE_)),
++                 errmsg,
++                 "VED active perturbations require conformal Newtonian gauge ('gauge = newtonian')");
++    }
++  }
++
+   /** 8.a) If Omega fluid is different from 0 */
+   if (pba->Omega0_fld != 0.) {
+     /** 8.a.1) PPF approximation */
+@@ -5704,6 +5767,7 @@ int input_select_perturbations_evolver(struct file_content * pfc,
+       (pba->Omega0_scf != 0.) ||
+       (pba->Omega0_idr != 0.) ||
+       (pba->Omega0_idm != 0.) ||
++      ((pba->ved_enable == _TRUE_) && ((pba->ved_lambda_pol != 0.) || (pba->ved_r0 > 0.) || (pba->ved_eta_enable == _TRUE_))) ||
+       (ppt->has_perturbed_recombination == _TRUE_) ||
+       (ppt->has_vectors == _TRUE_))
+     return _SUCCESS_;
+@@ -6226,6 +6290,27 @@ int input_default_params(struct background *pba,
+   /** 9.b.3) Tuning parameter */
+   pba->scf_tuning_index = 0;
+ 
++  /** 9.ved) VED_V2 defaults */
++  pba->ved_enable = _FALSE_;
++  pba->ved_lambda_pol = 0.;
++  pba->ved_r0 = 0.;
++  pba->ved_eta_enable = _FALSE_;
++  pba->ved_zc = 1.5e6;
++  pba->ved_z_trans = 0.641;
++  pba->ved_dz = 0.082;
++  pba->ved_chi_early = 0.2165109;
++  pba->ved_zeta_sat = 0.15683212;
++  pba->ved_p_c = 0.311608;
++  pba->ved_rho_r_zc = 0.;
++  pba->ved_rho_DE0 = 0.;
++  pba->ved_rho_DE_inf = 0.;
++  pba->ved_A_eta = 0.;
++  pba->ved_I_size = 0;
++  pba->ved_I_zmax = 0.;
++  pba->ved_I_table = NULL;
++  pba->has_ved_pol = _FALSE_;
++  pba->has_ved_bg = _FALSE_;
++
+   /**
+    * Deafult to input_read_parameters_heating
+    */
+diff --git a/source/perturbations.c b/source/perturbations.c
+index 53a0d43..fb963d1 100644
+--- a/source/perturbations.c
++++ b/source/perturbations.c
+@@ -3365,6 +3365,14 @@ int perturbations_solve(
+       }
+     }
+ 
++    /* VED_V2: start perturbation integration well above z_c (z >= 30 * ved_zc) when p=3
++       polarization fluid is active, so rho_pol / rho_r < 3e-7 and standard pure-RD adiabatic
++       initial conditions hold identically across every wavenumber k */
++    if (pba->has_ved_pol == _TRUE_) {
++      if ((1.0 / ppw->pvecback[pba->index_bg_a] - 1.0) < 30.0 * pba->ved_zc)
++        is_early_enough = _FALSE_;
++    }
++
+     /* also check that the two conditions on (aH/kappa') and (aH/k) are fulfilled */
+     if (is_early_enough == _TRUE_) {
+ 
+@@ -4421,6 +4429,12 @@ int perturbations_vector_init(
+     class_define_index(ppv->index_pt_phi_scf,pba->has_scf,index_pt,1); /* scalar field density */
+     class_define_index(ppv->index_pt_phi_prime_scf,pba->has_scf,index_pt,1); /* scalar field velocity */
+ 
++    /* VED_V2 pre-recombination p=3 polarization fluid and S-rescaled Zener backbone */
++    class_define_index(ppv->index_pt_Delta_pol,pba->has_ved_pol,index_pt,1);
++    class_define_index(ppv->index_pt_q_pol,pba->has_ved_pol,index_pt,1);
++    class_define_index(ppv->index_pt_Delta_tilde,pba->has_ved_bg,index_pt,1);
++    class_define_index(ppv->index_pt_q_tilde,pba->has_ved_bg,index_pt,1);
++
+     /* perturbed recombination: the indices are defined once tca is off. */
+     if ( (ppt->has_perturbed_recombination == _TRUE_) && (ppw->approx[ppw->index_ap_tca] == (int)tca_off) ){
+       class_define_index(ppv->index_pt_perturbed_recombination_delta_temp,_TRUE_,index_pt,1);
+@@ -5076,6 +5090,24 @@ int perturbations_vector_init(
+           ppw->pv->y[ppw->pv->index_pt_phi_prime_scf];
+       }
+ 
++      if (pba->has_ved_pol == _TRUE_) {
++
++        ppv->y[ppv->index_pt_Delta_pol] =
++          ppw->pv->y[ppw->pv->index_pt_Delta_pol];
++
++        ppv->y[ppv->index_pt_q_pol] =
++          ppw->pv->y[ppw->pv->index_pt_q_pol];
++      }
++
++      if (pba->has_ved_bg == _TRUE_) {
++
++        ppv->y[ppv->index_pt_Delta_tilde] =
++          ppw->pv->y[ppw->pv->index_pt_Delta_tilde];
++
++        ppv->y[ppv->index_pt_q_tilde] =
++          ppw->pv->y[ppw->pv->index_pt_q_tilde];
++      }
++
+       if (ppt->gauge == synchronous)
+         ppv->y[ppv->index_pt_eta] =
+           ppw->pv->y[ppw->pv->index_pt_eta];
+@@ -6179,11 +6211,23 @@ int perturbations_initial_conditions(struct precision * ppr,
+ 
+   if (_scalars_) {
+ 
++    /* VED_V2: evaluate W_pol at tau_ini if active */
++    double W_pol_ini = 0.0;
++    double rho_r_eff_ved = rho_r;
++    if (pba->has_ved_pol == _TRUE_) {
++      class_call(background_ved_eval(pba, a, ppw->pvecback,
++                                     NULL, NULL, NULL, NULL, NULL,
++                                     NULL, &W_pol_ini, NULL),
++                 pba->error_message,
++                 ppt->error_message);
++      rho_r_eff_ved = rho_r + 0.75 * W_pol_ini;
++    }
++
+     /* f_nu = Omega_nu(t_i) / Omega_r(t_i) */
+-    fracnu = rho_nu/rho_r;
++    fracnu = rho_nu/rho_r_eff_ved;
+ 
+     /* f_g = Omega_g(t_i) / Omega_r(t_i) */
+-    fracg = ppw->pvecback[pba->index_bg_rho_g]/rho_r;
++    fracg = ppw->pvecback[pba->index_bg_rho_g]/rho_r_eff_ved;
+ 
+     /* f_b = Omega_b(t_i) / Omega_m(t_i) */
+     fracb = ppw->pvecback[pba->index_bg_rho_b]/rho_m;
+@@ -6198,7 +6242,7 @@ int perturbations_initial_conditions(struct precision * ppr,
+     }
+ 
+     /* Omega_m(t_i) / Omega_r(t_i) */
+-    rho_m_over_rho_r = rho_m/rho_r;
++    rho_m_over_rho_r = rho_m/rho_r_eff_ved;
+ 
+     /* omega = Omega_m(t_i) a(t_i) H(t_i) / sqrt(Omega_r(t_i))
+        = Omega_m(t_0) a(t_0) H(t_0) / sqrt(Omega_r(t_0)) assuming rho_m in a-3 and rho_r in a^-4
+@@ -6209,7 +6253,7 @@ int perturbations_initial_conditions(struct precision * ppr,
+        the universe is
+        a = [H(t_0)^2 Omega_m(t_0) a(t_0)^3 / 4] x [tau^2 + 4 tau / omega]
+     */
+-    om = a*rho_m/sqrt(rho_r);
++    om = a*rho_m/sqrt(rho_r_eff_ved);
+ 
+     /* (k tau)^2, (k tau)^3 */
+     ktau_two=k*k*tau*tau;
+@@ -6534,6 +6578,20 @@ int perturbations_initial_conditions(struct precision * ppr,
+ 
+       velocity_tot = ((4./3.)*(fracg*ppw->pv->y[ppw->pv->index_pt_theta_g]+fracnu*theta_ur) + rho_m_over_rho_r*fracb*ppw->pv->y[ppw->pv->index_pt_theta_b])/(1.+rho_m_over_rho_r);
+ 
++      if (pba->has_ved_pol == _TRUE_) {
++        double rho_tot_ini = ppw->pvecback[pba->index_bg_rho_tot];
++        double delta_rho_sync = ppw->pvecback[pba->index_bg_rho_g] * ppw->pv->y[ppw->pv->index_pt_delta_g]
++                              + rho_nu * delta_ur
++                              + ppw->pvecback[pba->index_bg_rho_b] * ppw->pv->y[ppw->pv->index_pt_delta_b]
++                              + rho_cdm * delta_cdm
++                              + 0.75 * W_pol_ini * ppw->pv->y[ppw->pv->index_pt_delta_g];
++        double q_sync = (4.0 / 3.0) * (ppw->pvecback[pba->index_bg_rho_g] * ppw->pv->y[ppw->pv->index_pt_theta_g] + rho_nu * theta_ur)
++                      + ppw->pvecback[pba->index_bg_rho_b] * ppw->pv->y[ppw->pv->index_pt_theta_b]
++                      + W_pol_ini * ppw->pv->y[ppw->pv->index_pt_theta_g];
++        delta_tot = delta_rho_sync / rho_tot_ini;
++        velocity_tot = q_sync / rho_tot_ini;
++      }
++
+       if (ppt->has_idm_dr == _TRUE_ ) {
+         delta_tot += rho_m_over_rho_r*fracidm*ppw->pv->y[ppw->pv->index_pt_delta_idm]/(1.+rho_m_over_rho_r);
+         velocity_tot += rho_m_over_rho_r*fracidm*ppw->pv->y[ppw->pv->index_pt_theta_idm]/(1.+rho_m_over_rho_r);
+@@ -6597,6 +6655,18 @@ int perturbations_initial_conditions(struct precision * ppr,
+ 
+       }
+ 
++      /* VED_V2 Newtonian-gauge initial conditions */
++      if (pba->has_ved_pol == _TRUE_) {
++        double delta_g_n = ppw->pv->y[ppw->pv->index_pt_delta_g];
++        double theta_g_n = ppw->pv->y[ppw->pv->index_pt_theta_g];
++        ppw->pv->y[ppw->pv->index_pt_q_pol] = W_pol_ini * theta_g_n;
++        ppw->pv->y[ppw->pv->index_pt_Delta_pol] = W_pol_ini * (0.75 * delta_g_n + 3.0 * a_prime_over_a / (k * k) * theta_g_n);
++      }
++      if (pba->has_ved_bg == _TRUE_) {
++        ppw->pv->y[ppw->pv->index_pt_Delta_tilde] = 0.0;
++        ppw->pv->y[ppw->pv->index_pt_q_tilde] = 0.0;
++      }
++
+     } /* end of gauge transformation to newtonian gauge */
+ 
+       /** - (e) In any gauge, we should now implement the relativistic initial conditions in ur and ncdm variables */
+@@ -8215,6 +8285,44 @@ int perturbations_total_stress_energy(
+     }
+ 
+     /* add your extra species here */
++    if ((ppt->gauge == newtonian) && ((pba->has_ved_pol == _TRUE_) || (pba->has_ved_bg == _TRUE_))) {
++      double S_ved, one_minus_S_ved, rho_rel_ved, rho_bg_ved, W_bg_ved;
++      double rho_pol_ved, W_pol_ved, dlnW_pol_dlna_ved;
++
++      class_call(background_ved_eval(pba, a, ppw->pvecback,
++                                     &S_ved, &one_minus_S_ved,
++                                     &rho_rel_ved, &rho_bg_ved, &W_bg_ved,
++                                     &rho_pol_ved, &W_pol_ved, &dlnW_pol_dlna_ved),
++                 pba->error_message,
++                 ppt->error_message);
++
++      if (pba->has_ved_pol == _TRUE_) {
++        double Delta_pol = y[ppw->pv->index_pt_Delta_pol];
++        double q_pol = y[ppw->pv->index_pt_q_pol];
++        double delta_rho_pol = Delta_pol - (3.0 * a_prime_over_a / k2) * q_pol;
++        double delta_p_pol = (1.0 / 3.0) * Delta_pol + a_prime_over_a * (dlnW_pol_dlna_ved + 3.0) * q_pol / k2;
++
++        ppw->delta_rho += delta_rho_pol;
++        ppw->rho_plus_p_theta += q_pol;
++        ppw->delta_p += delta_p_pol;
++        ppw->rho_plus_p_tot += W_pol_ved;
++      }
++
++      if ((pba->has_ved_bg == _TRUE_) && (S_ved > 0.0)) {
++        double Delta_tilde = y[ppw->pv->index_pt_Delta_tilde];
++        double q_tilde = y[ppw->pv->index_pt_q_tilde];
++        double q_bg = S_ved * q_tilde;
++        double delta_rho_bg = S_ved * Delta_tilde - (3.0 * a_prime_over_a / k2) * q_bg;
++        double z_ved = 1.0 / a - 1.0;
++        double delta_p_bg = S_ved * Delta_tilde
++          + a_prime_over_a * (((1.0 + z_ved) / pba->ved_dz) * one_minus_S_ved + 3.0 * (1.0 - pba->ved_zeta_sat * S_ved)) * q_bg / k2;
++
++        ppw->delta_rho += delta_rho_bg;
++        ppw->rho_plus_p_theta += q_bg;
++        ppw->delta_p += delta_p_bg;
++        ppw->rho_plus_p_tot += W_bg_ved;
++      }
++    }
+ 
+     /* fluid contribution */
+     if (pba->has_fld == _TRUE_) {
+@@ -9001,6 +9109,9 @@ int perturbations_sources(
+       if (pba->has_lambda == _TRUE_){
+         rho_tot = pvecback[pba->index_bg_rho_tot] - pvecback[pba->index_bg_rho_lambda];
+       }
++      else if ((pba->ved_enable == _TRUE_) && (pba->has_ved_pol == _FALSE_) && (pba->has_ved_bg == _FALSE_)) {
++        rho_tot = pvecback[pba->index_bg_rho_tot] - pvecback[pba->index_bg_ved_rho_bg];
++      }
+       else{
+         rho_tot = pvecback[pba->index_bg_rho_tot];
+       }
+@@ -11199,6 +11310,82 @@ int perturbations_derivs(double tau,
+ 
+     }
+ 
++    /** - ---> VED_V2 pre-recombination p=3 polarization & S-rescaled Zener backbone (Newtonian gauge) */
++    if ((ppt->gauge == newtonian) && ((pba->has_ved_pol == _TRUE_) || (pba->has_ved_bg == _TRUE_))) {
++      double S_ved, one_minus_S_ved, rho_rel_ved, rho_bg_ved, W_bg_ved;
++      double rho_pol_ved, W_pol_ved, dlnW_pol_dlna_ved;
++      double phi_prime_ved = pvecmetric[ppw->index_mt_phi_prime];
++      double psi_ved = pvecmetric[ppw->index_mt_psi];
++      /* Exact Bianchi coefficient H_c^2 - H_c' = -a * H' = (3/2) a^2 (rho_tot + p_tot) for K=0 */
++      double H2_minus_Hprime = -a * pvecback[pba->index_bg_H_prime];
++
++      class_call(background_ved_eval(pba, a, pvecback,
++                                     &S_ved, &one_minus_S_ved,
++                                     &rho_rel_ved, &rho_bg_ved, &W_bg_ved,
++                                     &rho_pol_ved, &W_pol_ved, &dlnW_pol_dlna_ved),
++                 pba->error_message,
++                 error_message);
++
++      if (pba->has_ved_pol == _TRUE_) {
++        double Delta_pol = y[pv->index_pt_Delta_pol];
++        double q_pol = y[pv->index_pt_q_pol];
++
++        dy[pv->index_pt_Delta_pol] = -3.0 * a_prime_over_a * Delta_pol
++          - (1.0 + 3.0 * H2_minus_Hprime / k2) * q_pol
++          + 3.0 * W_pol_ved * (phi_prime_ved + a_prime_over_a * psi_ved);
++
++        dy[pv->index_pt_q_pol] = a_prime_over_a * (dlnW_pol_dlna_ved - 1.0) * q_pol
++          + (1.0 / 3.0) * k2 * Delta_pol
++          + k2 * W_pol_ved * psi_ved;
++      }
++
++      if (pba->has_ved_bg == _TRUE_) {
++        double z_ved = 1.0 / a - 1.0;
++        double u_ved = (z_ved - pba->ved_z_trans) / pba->ved_dz;
++
++        if (u_ved > 1200.0) {
++          /* Deep in S(z) == 0 regime (z > z_trans + 1200*dz ~ 99): keep rescaled variables at 0 */
++          dy[pv->index_pt_Delta_tilde] = 0.0;
++          dy[pv->index_pt_q_tilde] = 0.0;
++        }
++        else {
++          double Delta_tilde = y[pv->index_pt_Delta_tilde];
++          double q_tilde = y[pv->index_pt_q_tilde];
++          double W_over_S = pba->ved_zeta_sat * rho_rel_ved;
++          double theta_bg = ((pba->ved_r0 > 0.0) && (W_over_S > 0.0)) ? (q_tilde / W_over_S) : 0.0;
++          double F_tilde_drag = 0.0;
++          double dlnS_dtau = ((1.0 + z_ved) / pba->ved_dz) * one_minus_S_ved * a_prime_over_a;
++
++          if ((pba->ved_eta_enable == _TRUE_) && (S_ved > 0.0)) {
++            double A_eta = pba->ved_A_eta;
++            double eta_over_S = A_eta * (2.0 * sqrt(pba->ved_p_c) - A_eta * S_ved);
++            double eta_macro = S_ved * eta_over_S;
++            double eta2 = eta_macro * eta_macro;
++            double eta2_over_S = S_ved * eta_over_S * eta_over_S;
++            double drag_mom_sum = pvecback[pba->index_bg_rho_b] * (theta_b - theta_bg);
++
++            if (pba->has_cdm == _TRUE_) {
++              double theta_cdm_val = y[pv->index_pt_theta_cdm];
++              drag_mom_sum += pvecback[pba->index_bg_rho_cdm] * (theta_cdm_val - theta_bg);
++              dy[pv->index_pt_theta_cdm] -= 2.0 * a_prime_over_a * eta2 * (theta_cdm_val - theta_bg);
++            }
++            dy[pv->index_pt_theta_b] -= 2.0 * a_prime_over_a * eta2 * (theta_b - theta_bg);
++            F_tilde_drag = 2.0 * a_prime_over_a * eta2_over_S * drag_mom_sum;
++          }
++
++          dy[pv->index_pt_Delta_tilde] = -(3.0 * a_prime_over_a + dlnS_dtau) * Delta_tilde
++            - (1.0 + 3.0 * H2_minus_Hprime / k2) * q_tilde
++            + 3.0 * W_over_S * (phi_prime_ved + a_prime_over_a * psi_ved)
++            + (3.0 * a_prime_over_a / k2) * F_tilde_drag;
++
++          dy[pv->index_pt_q_tilde] = -(1.0 + 3.0 * pba->ved_zeta_sat * S_ved) * a_prime_over_a * q_tilde
++            + k2 * Delta_tilde
++            + k2 * W_over_S * psi_ved
++            + F_tilde_drag;
++        }
++      }
++    }
++
+     /** - ---> ultra-relativistic neutrino/relics (ur) */
+ 
+     if (pba->has_ur == _TRUE_) {

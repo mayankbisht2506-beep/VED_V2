@@ -1,0 +1,11 @@
+# Exact Python package versions from ~/cosmo_env for reproducing VED_V2 Planck PR4 (NPIPE) gates
+# Patched CLASS (classy==3.4.5.0) is built from patches/CLASS_BASE_COMMIT.txt + patches/class_ved_p3.patch
+camb==2.1.0
+cobaya==3.6.2
+Cython==3.3.2
+numpy==2.6.0
+scipy==1.18.1
+Py-BOBYQA==1.5.0
+planck-2020-hillipop==4.3.1
+planck-2020-lollipop==4.1.2
+planckpr4lensing @ git+https://github.com/carronj/planck_PR4_lensing.git@e08f1dc256f0c442662a708eb22e2cb488408fee

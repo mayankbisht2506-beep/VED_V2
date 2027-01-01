@@ -1,0 +1,41 @@
+# Local environments, data packages, and patched CLASS checkout
+packages/
+cosmo_env/
+class_ved_p3/
+.venv/
+venv/
+
+# Compiled binaries and C/Cython build artifacts
+*.o
+*.so
+*.a
+*.lo
+*.la
+*.dylib
+build/
+dist/
+*.egg-info/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+
+# LaTeX intermediate build files
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+
+# Editor and OS files
+.DS_Store
+*.swp
+*.swo
+*~

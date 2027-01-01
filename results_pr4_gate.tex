@@ -1,0 +1,182 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.6in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{threeparttable}
+\usepackage[hidelinks]{hyperref}
+
+\title{\textbf{Planck PR4 (NPIPE) Full Boltzmann Profile-Likelihood and 5-Probe Combined Gate for Vacuum Elastodynamics (\texttt{VED\_V2})}}
+\author{Generated from \texttt{scripts/run\_camb\_pr4\_gate.py}, \texttt{scripts/verify\_class\_ved\_gates.py},\\
+\texttt{scripts/run\_class\_p3\_pr4\_gate.py}, and \texttt{scripts/run\_class\_thin\_drag\_bare\_gate.py}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Setup, Solver Architecture, and Likelihood Suite}
+\begin{itemize}
+    \item \textbf{Planck PR4 (NPIPE) likelihood suite (Cobaya native):}
+    \texttt{planck\_\allowbreak 2018\_\allowbreak lowl.TT} (Commander $\ell = 2\text{--}29$) $+$
+    \texttt{planck\_\allowbreak 2020\_\allowbreak lollipop.lowlE} (PR4 low-$\ell$ $EE$, $\ell = 2\text{--}30$) $+$
+    \texttt{planck\_\allowbreak 2020\_\allowbreak hillipop.TTTEEE} (PR4 high-$\ell$ $TT/TE/EE$, $\ell = 30\text{--}2500$) $+$
+    \texttt{planckpr4lensing.\allowbreak PlanckPR4Lensing} (Carron et al.\ PR4 GMV CMB lensing).
+    For every model, $\chi^2_{\mathrm{PR4}} = -2\ln\mathcal{L}_{\mathrm{PR4}} + \chi^2_{\mathrm{prior,Gauss}}$ is minimized over the same 20 parameters: 3 cosmological ($\ln(10^{10}A_s)$, $n_s$, $\tau_{\mathrm{reio}}$) plus 17 Planck PR4 calibration and HiLLiPoP foreground nuisances ($A_{\mathrm{Planck}}$, 5 inter-frequency calibrations, and 11 foreground parameters) using derivative-free \texttt{Py-BOBYQA}.
+    \item \textbf{Part A --- CAMB Thin-Seam ($k = 0$) and BBN-Anchored ($k = 1$) Gate (\texttt{camb~2.1.0}):}
+    Flat FLRW ($\Omega_k = 0$), $T_{\mathrm{CMB}} = 2.7255\,\mathrm{K}$, $N_{\mathrm{eff}} = 3.046$, one massive neutrino state ($\sum m_\nu = 0.06\,\mathrm{eV}$, $\omega_\nu = 0.000645$), standard BBN $Y_{\mathrm{He}}$, Halofit \texttt{mead2020}, and \texttt{lens\_\allowbreak potential\_\allowbreak accuracy = 1}. Dark energy perturbations use tabulated \texttt{DarkEnergyPPF} ($c_s^2 = 1.0$) with the exact Two-Branch Zener equation of state
+    \begin{equation}
+        w(a) = -1 + \zeta_{\mathrm{sat}}\,S(z)\,\frac{r_0\,e^{3\zeta_{\mathrm{sat}} I(z)}}{1 + r_0\,e^{3\zeta_{\mathrm{sat}} I(z)}}, \qquad
+        S(z) = \frac{1}{1 + \exp\!\bigl((z - z_{\mathrm{trans}})/\Delta z\bigr)}, \qquad
+        I(z) = \int_0^z \frac{S(z')}{1 + z'}\,\mathrm{d}z',
+    \end{equation}
+    where $\zeta_{\mathrm{sat}} = 0.15683212$, $z_{\mathrm{trans}} = 0.641$, $\Delta z = 0.082$, $I_\infty = 0.491160$, $p_c = 0.311608$, and $r_0(r_I = 1) = e^{-3\zeta_{\mathrm{sat}} I_\infty} = 0.793669$ (analytic closure verified to $<2\times 10^{-10}$). Every primary CAMB model locks $\theta_* = 0.010411\,\mathrm{rad}$ via $H_0$ root-finding.
+    \item \textbf{Part B --- Patched Conformal-Newtonian CLASS Gate (\texttt{classy~3.4.5.0}, \texttt{\textasciitilde/class\_\allowbreak ved\_\allowbreak p3}):}
+    Strictly conformal Newtonian gauge (\texttt{gauge = 'newtonian'}, $B = 0$), matched neutrino setup (\texttt{N\_ur = 2.0328}, \texttt{N\_ncdm = 1}, \texttt{m\_ncdm = 0.06}, \texttt{T\_ncdm = 0.71611}), \texttt{non\_\allowbreak linear = 'hmcode'}, implementing:
+    (i) the self-conserved $p = 3$ radiation-seam polarization fluid ($\chi_{\mathrm{early}} = 0.2165109$, $z_c = 1.5\times 10^6$, $\hat{c}_{s,\mathrm{pol}}^2 = 1/3$, zero shear) via singularity-free Bean--Dor\'e $(\Delta_{\mathrm{pol}}, q_{\mathrm{pol}})$ ODEs with pure-RD adiabatic initial conditions enforced at $z_{\mathrm{ini}} \ge 30 z_c$;
+    (ii) the $S$-rescaled Two-Branch Zener luminal backbone ($\hat{c}_{s,\mathrm{vac}}^2 = 1$, variables $\tilde{\Delta}, \tilde{q}$) with cancellation-free quadratic drag $\eta_{\mathrm{macro}}^2 = S^2\bigl[A_\eta(2\sqrt{p_c} - A_\eta S)\bigr]^2$ damping $\theta_{\mathrm{cdm}}'$ and $\theta_b'$.
+    All CLASS models lock optical-depth $100\theta_*^{\mathrm{CLASS}} = 1.044174$ (matching Model~\texttt{1\_CLASS} at $H_0 = 67.3510$), with solver-matched baselines $\Delta\chi^2_{\mathrm{PR4,CLASS}} = \chi^2_{\mathrm{VED,CLASS}} - \chi^2_{\mathrm{1\_CLASS}}$ canceling the $+0.795$ CLASS-vs-CAMB baseline offset. Every active VED optimum is cross-verified at $10\times$ tighter \texttt{tol\_\allowbreak perturbations\_\allowbreak integration = 1e-6}.
+    \item \textbf{5-Probe Late-Time Suite:} DESI DR2 \texttt{ALL\_\allowbreak GCcomb} (13 BAO observables with full covariance) $+$ Pantheon+ 1580 shape (full STAT+SYS Cholesky covariance) $+$ SH0ES 42-SN Cepheid anchor $+$ CC31 cosmic chronometers $+$ full-Boltzmann RSD9 ($f\sigma_8(z)$ directly from CLASS/CAMB).
+\end{itemize}
+
+\section{Part A: CAMB Thin-Seam (\texorpdfstring{$k = 0$}{k=0}) and BBN-Anchored (\texorpdfstring{$k = 1$}{k=1}) PR4 + 5-Probe Gate}
+
+\begin{table}[htbp]
+\centering
+\caption{Part A (CAMB): Planck PR4 profile-likelihood and 5-probe late-time combined summary across locked-$\theta_*$ ($\theta_* = 0.010411$) models.}
+\label{tab:camb_pr4_primary}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrrrrrrrrr@{}}
+\toprule
+Model & $w(0)$ & $\Omega_{m,0}$ & $H_0$ & $\omega_b$ & $\omega_c$ & $r_d$ & \texttt{lowl.TT} & \texttt{lowlE} & \texttt{TTTEEE} & \texttt{lens} & $\chi^2_{\mathrm{prior}}$ & $\chi^2_{\mathrm{PR4}}$ & $\Delta\chi^2_{\mathrm{PR4}}$ & $\Delta\chi^2_{\mathrm{late}}$ & $\Delta\chi^2_{\mathrm{comb}}$ & $\Delta\mathrm{AIC}(k)$ \\
+ &  &  & [km/s/Mpc] &  &  & [Mpc] &  &  &  &  &  &  &  &  &  &  \\
+\midrule
+(1) Planck 2018 flat $\Lambda$CDM baseline & $-1.0000$ & $0.315278$ & $67.351$ & $0.02237$ & $0.12000$ & $147.09$ & $23.21$ & $32.49$ & $30506.11$ & $8.62$ & $7.97$ & $\mathbf{30578.40}$ & $\mathbf{+0.00}$ & $+0.00$ & $\mathbf{+0.00}$ & $\mathbf{+0.00}$ \\
+(2) VED $k=0$ Thin-Seam Pure Elastic & $-1.0000$ & $0.311608$ & $67.481$ & $0.02215$ & $0.11910$ & $147.57$ & $22.86$ & $32.70$ & $30504.10$ & $8.42$ & $7.65$ & $\mathbf{30575.73}$ & $\mathbf{-2.67}$ & $-8.94$ & $\mathbf{-11.61}$ & $\mathbf{-11.61}$ \\
+(3a) VED $k=0$ Thin-Seam 2B Zener ($r_I{=}1$) & $-0.9306$ & $0.311608$ & $66.533$ & $0.02153$ & $0.11576$ & $149.18$ & $21.21$ & $33.10$ & $30588.57$ & $14.89$ & $7.00$ & $\mathbf{30664.77}$ & $\mathbf{+86.37}$ & $-14.63$ & $\mathbf{+71.74}$ & $\mathbf{+71.74}$ \\
+(3b) VED $k=0$ Thin-Seam 2B Zener ($r_0{=}1$) & $-0.9216$ & $0.311608$ & $66.415$ & $0.02146$ & $0.11535$ & $149.38$ & $21.08$ & $33.16$ & $30608.54$ & $16.44$ & $7.16$ & $\mathbf{30686.37}$ & $\mathbf{+107.97}$ & $-13.23$ & $\mathbf{+94.74}$ & $\mathbf{+94.74}$ \\
+(3c) VED $k=1$ BBN Thin-Seam 2B Zener ($r_I{=}1$) & $-0.9306$ & $0.311608$ & $66.934$ & $0.02237$ & $0.11659$ & $148.00$ & $22.18$ & $32.67$ & $30507.87$ & $10.93$ & $8.10$ & $\mathbf{30581.74}$ & $\mathbf{+3.34}$ & $-18.91$ & $\mathbf{-15.57}$ & $\mathbf{-13.57}$ \\
+(3d) VED $k=1$ BBN Thin-Seam 2B Zener ($r_0{=}1$) & $-0.9216$ & $0.311608$ & $66.852$ & $0.02237$ & $0.11625$ & $148.09$ & $21.98$ & $32.76$ & $30509.40$ & $11.61$ & $7.78$ & $\mathbf{30583.53}$ & $\mathbf{+5.12}$ & $-18.52$ & $\mathbf{-13.40}$ & $\mathbf{-11.40}$ \\
+\midrule
+(Diag~A) Pure Elastic literal ($H_0{=}67.47$) & $-1.0000$ & $0.311608$ & $67.470$ & $0.02215$ & $0.11906$ & $147.59$ & $22.82$ & $32.71$ & $30503.96$ & $8.42$ & $7.66$ & $30575.57$ & $-2.83$ & --- & --- & --- \\
+(Diag~B) Unconstrained PR4 $\Lambda$CDM ($6{+}17$) & $-1.0000$ & $0.311714$ & $67.496$ & $0.02222$ & $0.11915$ & $147.49$ & $22.92$ & $32.66$ & $30503.19$ & $8.39$ & $7.43$ & $30574.58$ & $-3.82$ & --- & --- & --- \\
+\bottomrule
+\end{tabular}%
+}\\[4pt]
+{\footnotesize\textit{Notes:} All $\Delta\chi^2$ values are relative to Model~(1). $\Delta\mathrm{AIC}(k) = \Delta\chi^2_{\mathrm{comb}} + 2k$ with $k = 0$ for Models~(1)--(3b) and $k = 1$ for BBN-anchored Models~(3c)--(3d).}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Part A (CAMB): Best-fit profiled cosmological parameters, derived LSS observables, and 5-probe late-time shifts $\Delta\chi^2_j$.}
+\label{tab:camb_pr4_params}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrrrrr@{}}
+\toprule
+Model & $\ln(10^{10} A_s)$ & $n_s$ & $\tau_{\mathrm{reio}}$ & $A_{\mathrm{Planck}}$ & $A_{\mathrm{kSZ}}$ & $\sigma_8$ & $S_8$ & $\Delta\chi^2_{\mathrm{DR2}}$ & $\Delta\chi^2_{\mathrm{Pan}}$ & $\Delta\chi^2_{\mathrm{SH0ES}}$ & $\Delta\chi^2_{\mathrm{CC31}}$ & $\Delta\chi^2_{\mathrm{RSD9}}$ \\
+\midrule
+(1) Planck 2018 flat $\Lambda$CDM baseline & $3.0467$ & $0.9659$ & $0.0569$ & $0.99947$ & $2.86$ & $0.8120$ & $0.8325$ & $+0.00$ & $+0.00$ & $+0.00$ & $+0.00$ & $+0.00$ \\
+(2) VED $k=0$ Thin-Seam Pure Elastic & $3.0459$ & $0.9666$ & $0.0571$ & $1.00080$ & $5.32$ & $0.8098$ & $0.8253$ & $-7.80$ & $+0.44$ & $-1.30$ & $+0.04$ & $-0.32$ \\
+(3a) VED $k=0$ Thin-Seam 2B Zener ($r_I{=}1$) & $3.0342$ & $0.9741$ & $0.0584$ & $0.99984$ & $9.48$ & $0.7844$ & $0.7994$ & $-20.94$ & $-1.30$ & $+8.97$ & $+0.36$ & $-1.72$ \\
+(3b) VED $k=0$ Thin-Seam 2B Zener ($r_0{=}1$) & $3.0333$ & $0.9748$ & $0.0588$ & $0.99977$ & $9.69$ & $0.7814$ & $0.7964$ & $-21.15$ & $-1.16$ & $+10.38$ & $+0.40$ & $-1.70$ \\
+(3c) VED $k=1$ BBN Thin-Seam 2B Zener ($r_I{=}1$) & $3.0389$ & $0.9715$ & $0.0579$ & $0.99853$ & $5.21$ & $0.7848$ & $0.7998$ & $-20.34$ & $-1.30$ & $+4.40$ & $+0.05$ & $-1.72$ \\
+(3d) VED $k=1$ BBN Thin-Seam 2B Zener ($r_0{=}1$) & $3.0390$ & $0.9726$ & $0.0582$ & $0.99881$ & $5.13$ & $0.7822$ & $0.7972$ & $-21.03$ & $-1.16$ & $+5.31$ & $+0.07$ & $-1.71$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Part B: Patched Conformal-Newtonian CLASS Pre-Rec \texorpdfstring{$p = 3$}{p=3} Verification and PR4 Gate}
+
+\begin{table}[htbp]
+\centering
+\caption{Pre-flight numerical verification gates for the patched conformal-Newtonian CLASS C code (\texttt{scripts/verify\_class\_ved\_gates.py}).}
+\label{tab:class_gates}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llllc@{}}
+\toprule
+Gate & Verification Check & Measured Result & Target & Status \\
+\midrule
+Gate~1a & Exact C-patch zero-limit (\texttt{ved\_enable=1}, flags $0$ vs unpatched) & $TT = EE = TE = \phi\phi = 0.000\times 10^0$ ($\ell \in [2, 2500]$) & $<10^{-6}$ & \textbf{PASS} \\
+Gate~1b & Patched Newtonian CLASS vs CAMB on Model~(1) & $TT_{30..2000}=1.66{\times}10^{-3}$, $EE=2.89{\times}10^{-3}$, $\phi\phi_{8..400}=1.04{\times}10^{-3}$ & $<3{\times}10^{-3}$ / $<2{\times}10^{-2}$ & \textbf{PASS} \\
+Gate~2a & Flat Friedmann closure \& \texttt{pol} covariant conservation & $|H(1)/H_0 - 1| \le 2.22{\times}10^{-16}$; $\max|-\frac{1}{3}\frac{d\rho_{\mathrm{pol}}}{d\ln a} - W_{\mathrm{pol}}|/W_{\mathrm{pol}} = 6.03{\times}10^{-6}$ & Machine / $<10^{-4}$ & \textbf{PASS} \\
+Gate~2b & Pure-RD ICs ($z_{\mathrm{ini}} \ge 30 z_c$) \& Table~3 Part~II cross-check & $\phi_{\mathrm{ini}} = 0.69944, \psi_{\mathrm{ini}} = 0.60112$ ($k = 0.01\text{--}0.1$); $D_{\ell_6}^{TT}/D_{\ell_6}^{TT,\mathrm{Pl}} = 1.0039$ & Exact RD IC & \textbf{PASS} \\
+Gate~2c & Tight-tolerance check (\texttt{tol\_perturbations\_integration = 1e-6}) & $|\chi^2_{\mathrm{tol=1e-6}} - \chi^2_{\mathrm{default}}| \in [0.0020,\,0.0120]$ across all 11 active CLASS VED models & $<0.10$ & \textbf{PASS} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Part B (Patched Newtonian CLASS): Planck PR4 profile-likelihood and 5-probe late-time combined summary across Thin-Seam drag-inclusive / bare-Frenkel ($\lambda_{\mathrm{pol}} = 0$) and Pre-Rec $p = 3$ ($\lambda_{\mathrm{pol}} = 1$) models (locked $100\theta_*^{\mathrm{CLASS}} = 1.044174$).}
+\label{tab:class_pr4_primary}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrrrrrrrrr@{}}
+\toprule
+Model & $\Omega_{m,0}$ & $H_0$ & $\omega_c$ & $r_d$ & \texttt{lowl.TT} & \texttt{lowlE} & \texttt{TTTEEE} & \texttt{lens} & $\chi^2_{\mathrm{prior}}$ & $\chi^2_{\mathrm{PR4}}$ & $\Delta\chi^2_{\mathrm{PR4}}$ & $\Delta\chi^2_{\mathrm{late}}$ & $\Delta\chi^2_{\mathrm{comb}}$ & $\Delta\mathrm{AIC}(k)$ & $\Delta\mathrm{AIC}(k{+}2)$ \\
+ &  & [km/s/Mpc] &  & [Mpc] &  &  &  &  &  &  &  &  &  &  &  \\
+\midrule
+(1\_CLASS) Planck 2018 flat $\Lambda$CDM & $0.315276$ & $67.351$ & $0.12000$ & $147.10$ & $23.28$ & $32.47$ & $30506.84$ & $8.59$ & $8.01$ & $\mathbf{30579.20}$ & $\mathbf{+0.00}$ & $+0.00$ & $\mathbf{+0.00}$ & $\mathbf{+0.00}$ & $+0.00$ \\
+(2\_CLASS) VED $k=0$ Pure Elastic & $0.311608$ & $67.480$ & $0.11910$ & $147.58$ & $22.82$ & $32.70$ & $30503.30$ & $8.41$ & $8.25$ & $\mathbf{30575.48}$ & $\mathbf{-3.72}$ & $-8.85$ & $\mathbf{-12.56}$ & $\mathbf{-12.56}$ & $-12.56$ \\
+(2b\_CLASS) BBN Pure Elastic ($w{=}-1$, $(1{-}2\alpha)$-free) & $0.311608$ & $67.586$ & $0.11933$ & $147.28$ & $23.19$ & $32.52$ & $30504.61$ & $8.37$ & $8.07$ & $\mathbf{30576.75}$ & $\mathbf{-2.45}$ & $-8.87$ & $\mathbf{-11.32}$ & $\mathbf{-9.32}$ & $-9.32$ \\
+(3c\_CLASS) Drag-Incl BBN 2B Zener ($\zeta_{\mathrm{sat}}, r_I{=}1$) & $0.311608$ & $66.932$ & $0.11658$ & $148.01$ & $22.22$ & $32.66$ & $30507.61$ & $11.22$ & $7.85$ & $\mathbf{30581.57}$ & $\mathbf{+2.37}$ & $-17.93$ & $\mathbf{-15.56}$ & $\mathbf{-13.56}$ & $-13.56$ \\
+(3d\_CLASS) Drag-Incl BBN 2B Zener ($\zeta_{\mathrm{sat}}, r_0{=}1$) & $0.311608$ & $66.849$ & $0.11624$ & $148.10$ & $22.13$ & $32.69$ & $30509.08$ & $11.91$ & $7.80$ & $\mathbf{30583.61}$ & $\mathbf{+4.41}$ & $-17.37$ & $\mathbf{-12.96}$ & $\mathbf{-10.96}$ & $-10.96$ \\
+(3e\_CLASS) Drag-Incl Bare-Frenkel BBN 2B Zener ($r_I{=}1$) & $0.311608$ & $66.923$ & $0.11654$ & $148.02$ & $22.19$ & $32.67$ & $30507.67$ & $11.24$ & $7.83$ & $\mathbf{30581.60}$ & $\mathbf{+2.40}$ & $-17.88$ & $\mathbf{-15.48}$ & $\mathbf{-13.48}$ & $-13.48$ \\
+(3f\_CLASS) Drag-Incl Bare-Frenkel BBN 2B Zener ($r_0{=}1$) & $0.311608$ & $66.838$ & $0.11619$ & $148.12$ & $22.03$ & $32.73$ & $30509.12$ & $12.00$ & $7.92$ & $\mathbf{30583.80}$ & $\mathbf{+4.61}$ & $-17.26$ & $\mathbf{-12.65}$ & $\mathbf{-10.65}$ & $-10.65$ \\
+\midrule
+(4a) $p{=}3$ 2B Zener ($k{=}1, \Omega_m{=}0.3116, r_I{=}1$) & $0.311608$ & $69.749$ & $0.12858$ & $142.11$ & $24.58$ & $32.64$ & $30602.93$ & $9.10$ & $9.16$ & $\mathbf{30678.41}$ & $\mathbf{+99.22}$ & $-39.90$ & $\mathbf{+59.31}$ & $\mathbf{+61.31}$ & $+65.31$ \\
+(4a) $p{=}3$ 2B Zener ($k{=}1, \Omega_m{=}0.3116, r_0{=}1$) & $0.311608$ & $69.665$ & $0.12822$ & $142.20$ & $24.64$ & $32.61$ & $30604.44$ & $9.01$ & $9.21$ & $\mathbf{30679.90}$ & $\mathbf{+100.71}$ & $-39.88$ & $\mathbf{+60.83}$ & $\mathbf{+62.83}$ & $+66.83$ \\
+(4b) $p{=}3$ 2B Zener ($k{=}2, \Omega_m{=}0.303, r_I{=}1$) & $0.303000$ & $70.330$ & $0.12686$ & $142.52$ & $23.83$ & $32.99$ & $30613.87$ & $9.52$ & $8.89$ & $\mathbf{30689.10}$ & $\mathbf{+109.91}$ & $-42.47$ & $\mathbf{+67.44}$ & $\mathbf{+71.44}$ & $+75.44$ \\
+(4b) $p{=}3$ 2B Zener ($k{=}2, \Omega_m{=}0.303, r_0{=}1$) & $0.303000$ & $70.243$ & $0.12649$ & $142.60$ & $23.84$ & $32.90$ & $30617.43$ & $9.94$ & $8.87$ & $\mathbf{30692.99}$ & $\mathbf{+113.79}$ & $-41.29$ & $\mathbf{+72.50}$ & $\mathbf{+76.50}$ & $+80.50$ \\
+(4b) $p{=}3$ 2B Zener ($k{=}2, \Omega_m{=}0.299, r_I{=}1$) & $0.299000$ & $70.607$ & $0.12605$ & $142.71$ & $23.10$ & $33.28$ & $30622.13$ & $10.29$ & $9.07$ & $\mathbf{30697.88}$ & $\mathbf{+118.69}$ & $-40.39$ & $\mathbf{+78.30}$ & $\mathbf{+82.30}$ & $+86.30$ \\
+(4b) $p{=}3$ 2B Zener ($k{=}2, \Omega_m{=}0.299, r_0{=}1$) & $0.299000$ & $70.519$ & $0.12568$ & $142.80$ & $23.59$ & $33.21$ & $30626.18$ & $10.61$ & $9.81$ & $\mathbf{30703.39}$ & $\mathbf{+124.19}$ & $-38.65$ & $\mathbf{+85.54}$ & $\mathbf{+89.54}$ & $+93.54$ \\
+\bottomrule
+\end{tabular}%
+}\\[4pt]
+{\footnotesize\textit{Notes:} All $\Delta\chi^2$ values are relative to solver-matched baseline Model~\texttt{1\_CLASS} ($\chi^2_{\mathrm{PR4}} = 30579.20$, $\chi^2_{\mathrm{late}} = 1463.91$). Models~\texttt{2b\_CLASS}--\texttt{3f\_CLASS} ($\lambda_{\mathrm{pol}} = 0$) and (4a)--(4b) ($\lambda_{\mathrm{pol}} = 1$) fix BBN $\omega_b = 0.02237$; \texttt{3e\_CLASS} and \texttt{3f\_CLASS} use the $(1-2\alpha)$-free bare-Frenkel threshold $\tau_{\mathrm{crit}} = 1/(2\pi) = 0.1591549431$ ($r_0(r_I{=}1) = 0.790957$). $\Delta\mathrm{AIC}(k) = \Delta\chi^2_{\mathrm{comb}} + 2k$; $\Delta\mathrm{AIC}(k{+}2)$ additionally counts two early-sector parameters ($\chi_{\mathrm{early}}, z_c$) for $p=3$ models.}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Part B (Patched Newtonian CLASS): Profiled cosmological/nuisance parameters, LSS predictions, 5-probe late-time breakdown, and tight-tolerance check.}
+\label{tab:class_pr4_params}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrrrrrr@{}}
+\toprule
+Model & $\ln(10^{10} A_s)$ & $n_s$ & $\tau_{\mathrm{reio}}$ & $A_{\mathrm{Planck}}$ & $A_{\mathrm{kSZ}}$ & $\sigma_8$ & $S_8$ & $\Delta\chi^2_{\mathrm{DR2}}$ & $\Delta\chi^2_{\mathrm{Pan}}$ & $\Delta\chi^2_{\mathrm{SH0ES}}$ & $\Delta\chi^2_{\mathrm{CC31}}$ & $\Delta\chi^2_{\mathrm{RSD9}}$ & $\Delta\chi^2_{\mathrm{tol=1e-6}}$ \\
+\midrule
+(1\_CLASS) Planck 2018 flat $\Lambda$CDM & $3.0466$ & $0.9658$ & $0.0570$ & $0.99946$ & $1.96$ & $0.8123$ & $0.8328$ & $+0.00$ & $+0.00$ & $+0.00$ & $+0.00$ & $+0.00$ & $+0.0000$ \\
+(2\_CLASS) VED $k=0$ Pure Elastic & $3.0462$ & $0.9672$ & $0.0572$ & $1.00078$ & $2.63$ & $0.8105$ & $0.8260$ & $-7.77$ & $+0.44$ & $-1.29$ & $+0.04$ & $-0.26$ & $+0.0000$ \\
+(2b\_CLASS) BBN Pure Elastic ($w{=}-1$, $(1{-}2\alpha)$-free) & $3.0463$ & $0.9662$ & $0.0575$ & $0.99960$ & $2.06$ & $0.8101$ & $0.8256$ & $-6.65$ & $+0.44$ & $-2.33$ & $-0.04$ & $-0.29$ & $+0.0040$ \\
+(3c\_CLASS) Drag-Incl BBN 2B Zener ($\zeta_{\mathrm{sat}}, r_I{=}1$) & $3.0385$ & $0.9716$ & $0.0580$ & $0.99845$ & $4.75$ & $0.7787$ & $0.7936$ & $-20.27$ & $-1.30$ & $+4.42$ & $+0.05$ & $-0.84$ & $+0.0099$ \\
+(3d\_CLASS) Drag-Incl BBN 2B Zener ($\zeta_{\mathrm{sat}}, r_0{=}1$) & $3.0382$ & $0.9722$ & $0.0582$ & $0.99852$ & $4.53$ & $0.7758$ & $0.7906$ & $-20.95$ & $-1.16$ & $+5.34$ & $+0.07$ & $-0.67$ & $-0.0021$ \\
+(3e\_CLASS) Drag-Incl Bare-Frenkel BBN 2B Zener ($r_I{=}1$) & $3.0388$ & $0.9718$ & $0.0581$ & $0.99850$ & $4.49$ & $0.7784$ & $0.7934$ & $-20.35$ & $-1.29$ & $+4.52$ & $+0.05$ & $-0.82$ & $+0.0099$ \\
+(3f\_CLASS) Drag-Incl Bare-Frenkel BBN 2B Zener ($r_0{=}1$) & $3.0381$ & $0.9727$ & $0.0580$ & $0.99868$ & $4.52$ & $0.7754$ & $0.7903$ & $-21.03$ & $-1.13$ & $+5.47$ & $+0.07$ & $-0.64$ & $+0.0079$ \\
+\midrule
+(4a) $p{=}3$ ($k{=}1, \Omega_m{=}0.3116, r_I{=}1$) & $3.0118$ & $0.9670$ & $0.0571$ & $1.00363$ & $15.82$ & $0.8104$ & $0.8259$ & $-20.54$ & $-1.30$ & $-18.73$ & $+1.63$ & $-0.96$ & $+0.0100$ \\
+(4a) $p{=}3$ ($k{=}1, \Omega_m{=}0.3116, r_0{=}1$) & $3.0108$ & $0.9668$ & $0.0571$ & $1.00355$ & $16.32$ & $0.8070$ & $0.8224$ & $-21.10$ & $-1.16$ & $-18.26$ & $+1.70$ & $-1.07$ & $+0.0080$ \\
+(4b) $p{=}3$ ($k{=}2, \Omega_m{=}0.303, r_I{=}1$) & $3.0106$ & $0.9700$ & $0.0594$ & $1.00326$ & $16.67$ & $0.8053$ & $0.8093$ & $-20.43$ & $-1.41$ & $-21.66$ & $+2.06$ & $-1.03$ & $-0.0020$ \\
+(4b) $p{=}3$ ($k{=}2, \Omega_m{=}0.303, r_0{=}1$) & $3.0090$ & $0.9700$ & $0.0589$ & $1.00333$ & $16.88$ & $0.8017$ & $0.8057$ & $-19.68$ & $-1.45$ & $-21.26$ & $+2.14$ & $-1.04$ & $+0.0080$ \\
+(4b) $p{=}3$ ($k{=}2, \Omega_m{=}0.299, r_I{=}1$) & $3.0106$ & $0.9733$ & $0.0605$ & $1.00338$ & $16.26$ & $0.8037$ & $0.8023$ & $-17.53$ & $-1.32$ & $-22.85$ & $+2.30$ & $-0.99$ & $+0.0080$ \\
+(4b) $p{=}3$ ($k{=}2, \Omega_m{=}0.299, r_0{=}1$) & $3.0112$ & $0.9712$ & $0.0600$ & $1.00441$ & $17.61$ & $0.8002$ & $0.7989$ & $-16.15$ & $-1.44$ & $-22.49$ & $+2.38$ & $-0.96$ & $+0.0120$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Key Physical Findings and Synthesis}
+\begin{enumerate}
+    \item \textbf{Part A \& Drag-Inclusive CLASS Cross-Check --- BBN-Anchored Thin-Seam 2B Zener Wins Both Solvers and Is Independent of $(1-2\alpha)$:}
+    Releasing the $k = 0$ baryon fraction lock $f_b = \zeta_{\mathrm{sat}}$ to BBN $\omega_b = 0.02237$ ($k = 1$) collapses the Thin-Seam 2B Zener Planck PR4 penalty from $+86.37 / +107.97$ down to $\mathbf{+3.34 / +5.12}$ in drag-free CAMB PPF (Models~3c \& 3d) and even lower to $\mathbf{+2.37 / +4.41}$ in drag-inclusive conformal-Newtonian CLASS (\texttt{3c\_CLASS} \& \texttt{3d\_CLASS}, where HiLLiPoP TTTEEE is only $+0.77 / +2.24$ above \texttt{1\_CLASS}). Including the quadratic drag lowers $S_8$ further by $-0.006$ ($0.7998 \to 0.7936$ for $r_I = 1$; $0.7972 \to 0.7906$ for $r_0 = 1$) while preserving the combined victory: $\Delta\chi^2_{\mathrm{PR4+late}} = \mathbf{-15.56}$ ($\Delta\mathrm{AIC} = \mathbf{-13.56}$) for \texttt{3c\_CLASS} (matching CAMB's $-15.57$ to $0.01$) and $\mathbf{-12.96}$ ($\Delta\mathrm{AIC} = \mathbf{-10.96}$) for \texttt{3d\_CLASS}. Removing the QED $(1-2\alpha)$ factor via the bare-Frenkel threshold $\tau_{\mathrm{crit}} = 1/(2\pi)$ (\texttt{3e\_CLASS} \& \texttt{3f\_CLASS}) yields virtually identical performance: $\Delta\chi^2_{\mathrm{PR4}} = +2.40 / +4.61$, $\Delta\chi^2_{\mathrm{PR4+late}} = \mathbf{-15.48 / -12.65}$, $\Delta\mathrm{AIC} = \mathbf{-13.48 / -10.65}$, and $S_8 = 0.7934 / 0.7903$.
+    \item \textbf{Pure Elastic Branch ($w \equiv -1$) Passes Both Boltzmann Solvers (With or Without BBN Anchor):}
+    Zero-parameter Model~(2) ($\Omega_{m,0} = p_c = 0.311608$, $f_b = \zeta_{\mathrm{sat}}$) outperforms the Planck~2018 baseline in both CAMB ($\Delta\chi^2_{\mathrm{PR4}} = -2.67$, $\Delta\chi^2_{\mathrm{comb}} = -11.61$, $\Delta\mathrm{AIC} = -11.61$) and patched Newtonian CLASS ($\Delta\chi^2_{\mathrm{PR4,CLASS}} = -3.72$, $\Delta\chi^2_{\mathrm{comb}} = -12.56$, $\Delta\mathrm{AIC} = -12.56$). Its $(1-2\alpha)$-free BBN-anchored counterpart \texttt{2b\_CLASS} ($\omega_b = 0.02237$) likewise improves both PR4 ($\Delta\chi^2_{\mathrm{PR4}} = -2.45$) and 5-probe late-time fits ($\Delta\chi^2_{\mathrm{late}} = -8.87$, $\Delta\chi^2_{\mathrm{comb}} = -11.32$, $\Delta\mathrm{AIC}(k{=}1) = -9.32$).
+    \item \textbf{Part B --- Pre-Rec $p = 3$ Triple-Junction Unpinning Wins Late-Time Probes ($-38.7$ to $-42.5$) but Incurs $+99.2$ to $+124.2$ in HiLLiPoP TTTEEE:}
+    The self-conserved $p = 3$ early radiation-seam fluid shrinks $r_d$ to $142.11\text{--}142.80\,\mathrm{Mpc}$, raises $H_0$ to $69.66\text{--}70.61\,\mathrm{km\,s^{-1}\,Mpc^{-1}}$, lowers $S_8$ to $0.7989\text{--}0.8259$, and achieves dramatic 5-probe late-time gains ($\Delta\chi^2_{\mathrm{late}} = -39.90$ at $k = 1$; $-42.47$ at $k = 2, \Omega_{m,0} = 0.303, r_I = 1$). However, because the $p = 3$ fluid carries zero anisotropic stress ($\sigma_{\mathrm{pol}} = 0$, $\hat{c}_{s,\mathrm{pol}}^2 = 1/3$), its $\sim 6.5\%$ pre-recombination energy injection near $z_{\mathrm{eq}}$ boosts radiation driving at acoustic peaks 2--4 ($\ell \sim 500\text{--}1200$) by $+3\text{--}5\%$ while higher $\omega_c \approx 0.126\text{--}0.129$ and Silk damping hold peak~6 near unity ($D_{\ell_6}^{TT}/D_{\ell_6}^{TT,\mathrm{Pl}} = 1.0039$). Full 20-parameter profiling lowers $\ln(10^{10}A_s) \to 3.009\text{--}3.012$ and pulls $A_{\mathrm{Planck}} \to 1.0033\text{--}1.0044$ and $A_{\mathrm{kSZ}} \to 15.8\text{--}17.6$, keeping low-$\ell$ TT/EE and PR4 lensing clean ($+0.1$ to $+2.0$), but cannot cancel the intermediate-$\ell$ peak-ratio and phase distortion in sub-percent HiLLiPoP TTTEEE ($+96.1$ to $+119.3$), yielding net combined $\Delta\chi^2_{\mathrm{PR4+late}} = +59.31$ to $+85.54$ ($\Delta\mathrm{AIC}(k) = +61.31$ to $+89.54$).
+\end{enumerate}
+
+\end{document}
