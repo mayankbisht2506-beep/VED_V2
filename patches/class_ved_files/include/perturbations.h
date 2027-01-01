@@ -555,8 +555,8 @@ struct perturbations_vector
   int index_pt_Gamma_fld;  /**< unique dark energy dynamical variable in PPF case */
   int index_pt_phi_scf;  /**< scalar field density */
   int index_pt_phi_prime_scf;  /**< scalar field velocity */
-  int index_pt_Delta_pol;  /**< VED p=3 polarization comoving density perturbation */
-  int index_pt_q_pol;      /**< VED p=3 polarization momentum flux W_pol * theta_pol */
+  int index_pt_Delta_pol;  /**< VED p=3 polarization comoving density perturbation rescaled by rho_g_norm = Omega0_g * H0^2 * a^-4 */
+  int index_pt_q_pol;      /**< VED p=3 polarization momentum flux (W_pol * theta_pol) rescaled by rho_g_norm = Omega0_g * H0^2 * a^-4 */
   int index_pt_Delta_tilde;/**< VED S-rescaled luminal backbone comoving density Delta_bg / S */
   int index_pt_q_tilde;    /**< VED S-rescaled luminal backbone momentum flux q_bg / S */
 

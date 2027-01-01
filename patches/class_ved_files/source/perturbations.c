@@ -6655,12 +6655,15 @@ int perturbations_initial_conditions(struct precision * ppr,
 
       }
 
-      /* VED_V2 Newtonian-gauge initial conditions */
+      /* VED_V2 Newtonian-gauge initial conditions (pol rescaled by rho_g_norm = Omega0_g * H0^2 * a^-4) */
       if (pba->has_ved_pol == _TRUE_) {
+        double a2_ved = a * a;
+        double rho_g_norm = pba->Omega0_g * pba->H0 * pba->H0 / (a2_ved * a2_ved);
+        double W_over_rhog_ini = W_pol_ini / rho_g_norm;
         double delta_g_n = ppw->pv->y[ppw->pv->index_pt_delta_g];
         double theta_g_n = ppw->pv->y[ppw->pv->index_pt_theta_g];
-        ppw->pv->y[ppw->pv->index_pt_q_pol] = W_pol_ini * theta_g_n;
-        ppw->pv->y[ppw->pv->index_pt_Delta_pol] = W_pol_ini * (0.75 * delta_g_n + 3.0 * a_prime_over_a / (k * k) * theta_g_n);
+        ppw->pv->y[ppw->pv->index_pt_q_pol] = W_over_rhog_ini * theta_g_n;
+        ppw->pv->y[ppw->pv->index_pt_Delta_pol] = W_over_rhog_ini * (0.75 * delta_g_n + 3.0 * a_prime_over_a / (k * k) * theta_g_n);
       }
       if (pba->has_ved_bg == _TRUE_) {
         ppw->pv->y[ppw->pv->index_pt_Delta_tilde] = 0.0;
@@ -8297,8 +8300,10 @@ int perturbations_total_stress_energy(
                  ppt->error_message);
 
       if (pba->has_ved_pol == _TRUE_) {
-        double Delta_pol = y[ppw->pv->index_pt_Delta_pol];
-        double q_pol = y[ppw->pv->index_pt_q_pol];
+        double a2_ved = a * a;
+        double rho_g_norm = pba->Omega0_g * pba->H0 * pba->H0 / (a2_ved * a2_ved);
+        double Delta_pol = rho_g_norm * y[ppw->pv->index_pt_Delta_pol];
+        double q_pol = rho_g_norm * y[ppw->pv->index_pt_q_pol];
         double delta_rho_pol = Delta_pol - (3.0 * a_prime_over_a / k2) * q_pol;
         double delta_p_pol = (1.0 / 3.0) * Delta_pol + a_prime_over_a * (dlnW_pol_dlna_ved + 3.0) * q_pol / k2;
 
@@ -11327,16 +11332,19 @@ int perturbations_derivs(double tau,
                  error_message);
 
       if (pba->has_ved_pol == _TRUE_) {
-        double Delta_pol = y[pv->index_pt_Delta_pol];
-        double q_pol = y[pv->index_pt_q_pol];
+        double a2_ved = a * a;
+        double rho_g_norm = pba->Omega0_g * pba->H0 * pba->H0 / (a2_ved * a2_ved);
+        double W_over_rhog = W_pol_ved / rho_g_norm;
+        double Delta_hat_pol = y[pv->index_pt_Delta_pol];
+        double q_hat_pol = y[pv->index_pt_q_pol];
 
-        dy[pv->index_pt_Delta_pol] = -3.0 * a_prime_over_a * Delta_pol
-          - (1.0 + 3.0 * H2_minus_Hprime / k2) * q_pol
-          + 3.0 * W_pol_ved * (phi_prime_ved + a_prime_over_a * psi_ved);
+        dy[pv->index_pt_Delta_pol] = a_prime_over_a * Delta_hat_pol
+          - (1.0 + 3.0 * H2_minus_Hprime / k2) * q_hat_pol
+          + 3.0 * W_over_rhog * (phi_prime_ved + a_prime_over_a * psi_ved);
 
-        dy[pv->index_pt_q_pol] = a_prime_over_a * (dlnW_pol_dlna_ved - 1.0) * q_pol
-          + (1.0 / 3.0) * k2 * Delta_pol
-          + k2 * W_pol_ved * psi_ved;
+        dy[pv->index_pt_q_pol] = a_prime_over_a * (dlnW_pol_dlna_ved + 3.0) * q_hat_pol
+          + (1.0 / 3.0) * k2 * Delta_hat_pol
+          + k2 * W_over_rhog * psi_ved;
       }
 
       if (pba->has_ved_bg == _TRUE_) {
